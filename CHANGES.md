@@ -3,6 +3,19 @@
 This file lists the changes that users of the quantum module need to know
 about, most recent first.
 
+## Sampled swapping from QNL and QNSL
+
+Previously, to change the repeater or give each link its own delay, you
+wrote C++. You can now edit `examples/qnl/swap.qnl` and `four.qnsl` and
+run `python3 -B utils/qnlc.py compile examples/qnl/four.qnsl` in the module.
+For example, `install s::Repeater(dst: D, start: 500ms)` installs the
+generated `QnlRepeaterApplication` with the same waiting rule as the
+handwritten `EntanglementSwapSourceApplication`.
+
+Run `./ns3 run qnsl-swap-example` from the ns-3 directory. The handwritten
+`entanglement-swap-example` remains available with its original arguments.
+See [the supported subset](doc/qnl.md).
+
 ## Local routines and Steane encoding
 
 Protocol applications can now use `GetQuantumNode()` to run a local routine.

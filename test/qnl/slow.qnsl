@@ -1,0 +1,20 @@
+load qnl "relay.qnl" as protocol;
+experiment Slow {
+    observe { fidelity: BellFidelity(main, MAIN, BellState::PhiPlus); }
+    deploy on path {
+        on node MAIN { install SwapDestination(count: 1); }
+        on node main_ { install protocol::class(when: 0.2s, peer: MAIN); }
+    }
+    network path {
+        quantum_link(main_, MAIN) { fidelity: 0.88; delay: 600ms; }
+        nodes [main, main_, MAIN] {}
+        quantum_link(main, main_) { delay: 6e5us; fidelity: 0.88; }
+    }
+    physical_model { bell_rotation: NoGateNoise; }
+    workload {
+        at 100ms on main emit Pair(main_);
+        at 100ms on main_ emit PairTo(MAIN, SwapDestination);
+    }
+    simulator { packet_size: 1_024; profile: Qns3; classical: CsmaIpv6("1Mbps", 100us); }
+}
+run Slow;

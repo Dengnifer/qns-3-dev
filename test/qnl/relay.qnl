@@ -1,0 +1,17 @@
+// Role first; the other declarations and the two arms are independent.
+role class {
+    uses device: LocalQPU;
+    config when: Timestamp;
+    uses supply: Halves;
+    config peer: NodeId;
+
+    at when {
+        let (incoming, outgoing) = await supply.receive();
+        match await device.bell_measure(incoming, outgoing) {
+            Err(_) => { emit SwapFailed(); }
+            Ok(bits) => send(peer, Report(bits))
+        }
+    }
+}
+message Report(outcome: BellOutcome);
+interface Halves { task receive() -> (Qubit, Qubit); }

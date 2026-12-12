@@ -15,6 +15,8 @@ with `OMP_NUM_THREADS=1`. The CI runs the same commands on every push
 | Check | Command |
 | --- | --- |
 | Tests | `./test.py -s quantum` and `./test.py -s quantum-refusal` |
+| QNL compiler and reference regeneration | `python3 -B contrib/quantum/test/test_qnl.py` |
+| Generated and handwritten swapping (logging build) | `python3 -B contrib/quantum/test/compare-qnl.py` |
 | Examples | `./test.py -e "<line of test/examples-to-run.py>"` for each line |
 | Tests with other random seeds | `NS_GLOBAL_VALUE="RngRun=7" ./ns3 run "test-runner --suite=quantum"` |
 | Coding style | `python3 utils/check-style-clang-format.py contrib/quantum/model contrib/quantum/helper contrib/quantum/test contrib/quantum/doc contrib/quantum/utils contrib/quantum/examples/*.cc` |

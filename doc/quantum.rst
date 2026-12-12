@@ -433,6 +433,28 @@ where ``Report`` states what the script wants to know::
         std::cout << probability << " " << qphyent->CalculateFidelity({"A0", "B0"}) << std::endl;
     }
 
+Sampled swapping from QNL and QNSL
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The QNL compiler translates a small sampled swapping protocol and one
+experiment. In the |ns3| directory, with examples enabled:
+
+.. code-block:: bash
+
+   export OMP_NUM_THREADS=1
+   python3 -B contrib/quantum/utils/qnlc.py check contrib/quantum/examples/qnl/four.qnsl
+   python3 -B contrib/quantum/utils/qnlc.py compile contrib/quantum/examples/qnl/four.qnsl
+   ./ns3 run qnsl-swap-example
+
+The experiment loads the role in ``swap.qnl``. Its start time begins a
+wait for the halves from the previous and next links. The generated
+``QnlRepeaterApplication`` measures both without rotation gate noise,
+discards them and reports Z then X by UDP. The experiment reserves the
+last half for ``EntanglementSwapDestinationApplication`` and reads the
+fidelity at its ``Finished`` trace source. Only the simulation reads the
+joint state. See ``doc/qnl.md`` for the Qns3 profile, limits and commands
+to regenerate the checked-in C++ after changing an input.
+
 Helpers
 ~~~~~~~
 
@@ -491,6 +513,7 @@ All examples take command-line arguments; try ``--help``.
 * ``teleportation-chain-example.cc``: teleportation along a chain of nodes, sampled.
 * ``teleportation-chain-adapted-example.cc``: the same, exact.
 * ``entanglement-swap-example.cc``: entanglement swapping along a chain, sampled.
+* ``qnsl-swap-example.cc``: sampled swapping compiled from QNL and QNSL.
 * ``entanglement-swap-adapted-example.cc``: the same, exact.
 * ``entanglement-swap-adapted-local-example.cc``: exact swapping along a long chain, with
   the flags handed from node to node.
@@ -560,6 +583,9 @@ not taken from an earlier run.
        variants; ``EntanglementSwapAdaptedApplication`` also when the pairs are
        distributed one after the other
      - Entanglement swapping, sampled and exact (once per backend)
+   * - The compiled repeater sends its measured bits when both halves are
+       ready. The final fidelity agrees with the same formula for two links.
+     - QNL repeater waits for both halves and sends Z then X
    * - One round of distillation succeeds with the probability, and leaves the
        fidelity, of the recurrence of [2]_ without twirling; a sampled round
        succeeds that often; two levels follow the same recurrence

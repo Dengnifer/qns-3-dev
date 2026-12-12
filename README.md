@@ -127,6 +127,7 @@ Every example takes command-line arguments; run it with `--help` to see them.
 | `teleportation-chain-example` | Teleportation along a chain of nodes | Sampled |
 | `teleportation-chain-adapted-example` | Teleportation along a chain of nodes | Exact |
 | `entanglement-swap-example` | Entanglement swapping along a chain | Sampled |
+| `qnsl-swap-example` | The four-node chain compiled from QNL and QNSL | Sampled |
 | `entanglement-swap-adapted-example` | Entanglement swapping along a chain | Exact |
 | `entanglement-swap-adapted-local-example` | Entanglement swapping along a long chain | Exact |
 | `distillation-nested-example` | Nested entanglement distillation | Sampled |
@@ -136,6 +137,24 @@ Every example takes command-line arguments; run it with `--help` to see them.
 scripts that the paper compares against. They are not part of the build, and
 they need two files of the NetSquid installation that this repository may not
 redistribute; `examples/netsquid-examples/README.md` says which.
+
+## Compile a swapping experiment
+
+[swap.qnl](examples/qnl/swap.qnl) describes the repeater.
+[four.qnsl](examples/qnl/four.qnsl) gives the network, noise, start times
+and result to read. From the configured ns-3 directory:
+
+```bash
+export OMP_NUM_THREADS=1
+python3 -B contrib/quantum/utils/qnlc.py check contrib/quantum/examples/qnl/four.qnsl
+python3 -B contrib/quantum/utils/qnlc.py compile contrib/quantum/examples/qnl/four.qnsl
+./ns3 run qnsl-swap-example
+```
+
+The result is the same as for `entanglement-swap-example`: 0.458106.
+The generated C++ is checked in. Regenerate it after changing the inputs.
+The [compiler guide](doc/qnl.md) explains this first, limited Qns3 profile
+and how to change the path or timing.
 
 ## Backends
 
@@ -188,7 +207,7 @@ classical network, the stabilizer backend swaps entanglement along a million
 Bell pairs in 14 s.
 
 Every example runs on the two tensor network backends.
-`entanglement-swap-example`, `entanglement-swap-adapted-example`,
+`entanglement-swap-example`, `qnsl-swap-example`, `entanglement-swap-adapted-example`,
 `entanglement-swap-adapted-local-example` and `distillation-nested-example`
 also run on the stabilizer backend. The teleportation examples teleport a
 state that is not a stabilizer state, and `distillation-nested-adapted-example`

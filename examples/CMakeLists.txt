@@ -20,6 +20,13 @@ build_lib_example(
 )
 
 build_lib_example(
+  NAME qnsl-swap-example
+  SOURCE_FILES qnsl-swap-example.cc
+  LIBRARIES_TO_LINK ${libquantum}
+                    ${libcsma}
+)
+
+build_lib_example(
   NAME entanglement-swap-adapted-example
   SOURCE_FILES entanglement-swap-adapted-example.cc
   LIBRARIES_TO_LINK ${libquantum}

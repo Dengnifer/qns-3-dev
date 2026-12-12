@@ -1,0 +1,57 @@
+#include "qnl-repeater-application.h"
+
+#include "quantum-node.h"
+#include "quantum-phy-entity.h"
+
+#include "ns3/log.h"
+#include "ns3/pair.h"
+#include "ns3/string.h"
+
+namespace ns3
+{
+
+NS_LOG_COMPONENT_DEFINE("QnlRepeaterApplication");
+
+NS_OBJECT_ENSURE_REGISTERED(QnlRepeaterApplication);
+
+TypeId
+QnlRepeaterApplication::GetTypeId()
+{
+    static TypeId tid =
+        TypeId("ns3::QnlRepeaterApplication")
+            .SetParent<QuantumApplication>()
+            .SetGroupName("Quantum")
+            .AddConstructor<QnlRepeaterApplication>()
+            .AddAttribute(
+                "Qubits",
+                "Local halves from the previous and next links, in path order.",
+                PairValue<StringValue, StringValue>(),
+                MakePairAccessor<StringValue, StringValue>(&QnlRepeaterApplication::m_qubits),
+                MakePairChecker<StringValue, StringValue>());
+    return tid;
+}
+
+void
+QnlRepeaterApplication::DoStartApplication()
+{
+    NS_LOG_FUNCTION(this);
+    ScheduleWhenOwned(GetOwner(),
+                      {m_qubits.first, m_qubits.second},
+                      &QnlRepeaterApplication::MeasureAndSend,
+                      this);
+}
+
+void
+QnlRepeaterApplication::MeasureAndSend()
+{
+    NS_LOG_FUNCTION(this);
+    // A local Bell measurement always succeeds in this profile.
+    const BellOutcome outcome =
+        GetQuantumNode()->BellMeasure($first, $second, BellRotation::$rotation);
+    GetQuantumPhyEntity()->PartialTrace({$first, $second});
+    // $message carries the two classical bits in Z, X order.
+    SendMessage(QuantumProtocolHeader({outcome.z, outcome.x}));
+    NotifyFinished();
+}
+
+} // namespace ns3

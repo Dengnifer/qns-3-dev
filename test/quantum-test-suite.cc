@@ -36,6 +36,7 @@
 #include "ns3/packet.h"
 #include "ns3/pair.h"
 #include "ns3/pointer.h"
+#include "ns3/qnl-repeater-application.h"
 #include "ns3/quantum-application.h"
 #include "ns3/quantum-backend.h"
 #include "ns3/quantum-basis.h"
@@ -1915,6 +1916,88 @@ class TeleportationTestCase : public TestCase
 
 /**
  * @ingroup quantum-tests
+ * Run the compiled role before its first input arrives. Compare its packet
+ * with the actual measurements and the final pair with the Werner formula.
+ */
+class QnlRepeaterTestCase : public TestCase
+{
+  public:
+    QnlRepeaterTestCase()
+        : TestCase("QNL repeater waits for both halves and sends Z then X")
+    {
+    }
+
+  private:
+    void DoRun() override
+    {
+        TestNetwork network(3, TestNetwork::Noise::CHANNEL_ONLY);
+        const double fidelity = 0.9;
+        network.Link(0, 1, fidelity);
+        network.Link(1, 2, fidelity);
+        network.Link(0, 1)->SetAttribute("Delay", TimeValue(MilliSeconds(300)));
+        Ptr<QuantumPhyEntity> phy = network.qphyent;
+        Ptr<QuantumNode> last = phy->GetQuantumNode("Owner2");
+        const Address remote = last->GetServiceAddress(QuantumService::ENTANGLEMENT_SWAP);
+        Simulator::Schedule(MilliSeconds(100), [&]() {
+            network.nodes.Get(0)->GetObject<DistributeEprProtocol>()->DistributeEpr(
+                "Owner1",
+                {"first", "left"});
+            network.nodes.Get(1)->GetObject<DistributeEprProtocol>()->DistributeEprTo(
+                "Owner2",
+                {"right", "last"},
+                remote);
+        });
+
+        ApplicationHelper source(QnlRepeaterApplication::GetTypeId());
+        source.SetAttribute("Remote", AddressValue(remote));
+        source.SetAttribute("Qubits", PairValue<StringValue, StringValue>({"left", "right"}));
+        ApplicationContainer repeater = source.Install(network.nodes.Get(1));
+        repeater.Start(MilliSeconds(200));
+        EntanglementSwapDestinationHelper destination(phy, last);
+        destination.SetAttribute("Count", UintegerValue(1));
+        destination.SetAttribute("Qubit", StringValue("last"));
+        ApplicationContainer receiver = destination.Install();
+
+        std::vector<bool> measured;
+        using MeasureSink =
+            Callback<void, const std::string&, const std::string&, unsigned, double>;
+        phy->TraceConnectWithoutContext(
+            "Measure",
+            MeasureSink([&](const std::string&, const std::string&, unsigned bit, double) {
+                measured.push_back(bit == 1);
+            }));
+        Time sent;
+        QuantumProtocolHeader message;
+        repeater.Get(0)->TraceConnectWithoutContext(
+            "Tx",
+            Callback<void, Ptr<const Packet>>([&](Ptr<const Packet> packet) {
+                packet->PeekHeader(message);
+                sent = Simulator::Now();
+            }));
+        Simulator::Stop(Seconds(1));
+        Simulator::Run();
+        NS_TEST_EXPECT_MSG_EQ(sent, MilliSeconds(400), "send when the late half arrives");
+        NS_TEST_EXPECT_MSG_EQ(measured.size(), 2, "one Bell measurement");
+        NS_TEST_EXPECT_MSG_EQ((message.GetBits() == measured), true, "send Z then X");
+        NS_TEST_EXPECT_MSG_EQ((phy->IsValid({"left"}) || phy->IsValid({"right"})),
+                              false,
+                              "the repeater consumes both halves");
+        NS_TEST_EXPECT_MSG_EQ(DynamicCast<QuantumApplication>(repeater.Get(0))->IsFinished(),
+                              true,
+                              "the repeater finishes after sending");
+        NS_TEST_EXPECT_MSG_EQ(DynamicCast<QuantumApplication>(receiver.Get(0))->IsFinished(),
+                              true,
+                              "the receiver gets the message");
+        NS_TEST_EXPECT_MSG_EQ_TOL(phy->CalculateFidelity({"first", "last"}),
+                                  SwappedFidelity(fidelity, 2),
+                                  TOLERANCE,
+                                  "the corrected pair matches the Werner formula");
+        Simulator::Destroy();
+    }
+};
+
+/**
+ * @ingroup quantum-tests
  * Test entanglement swapping along a chain against the closed formula, for
  * the sampled protocol and the two exact variants. Every gate of the three is
  * a Clifford gate, so the test runs on both backends.
@@ -3546,6 +3629,7 @@ class QuantumTestSuite : public TestSuite
         AddTestCase(new QuantumChannelTestCase, TestCase::Duration::QUICK);
         AddTestCase(new LocalRoutinesTestCase, TestCase::Duration::QUICK);
         AddTestCase(new SteaneCodeTestCase, TestCase::Duration::QUICK);
+        AddTestCase(new QnlRepeaterTestCase, TestCase::Duration::QUICK);
         AddTestCase(new TeleportationTestCase, TestCase::Duration::QUICK);
         AddTestCase(new EntanglementSwappingTestCase(TENSOR_NETWORK), TestCase::Duration::QUICK);
         AddTestCase(new EntanglementSwappingTestCase(STABILIZER), TestCase::Duration::QUICK);

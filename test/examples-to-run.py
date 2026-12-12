@@ -12,6 +12,7 @@ cpp_examples = [
     ("teleportation-chain-example --hopInterval=1ms", "True", "False"),
     ("teleportation-chain-adapted-example --nNodes=4", "True", "False"),
     ("entanglement-swap-example", "True", "False"),
+    ("qnsl-swap-example", "True", "False"),
     ("entanglement-swap-adapted-example --nNodes=4", "True", "False"),
     ("entanglement-swap-adapted-local-example --nNodes=16", "True", "False"),
     ("distillation-nested-example", "True", "False"),

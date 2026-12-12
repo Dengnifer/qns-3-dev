@@ -138,6 +138,13 @@ jobs:
         working-directory: ns-3
         run: ./ns3 build
 
+      - name: Check the QNL compiler and compare swapping traces
+        if: matrix.name == 'default'
+        working-directory: ns-3
+        run: |
+          python3 -B contrib/quantum/test/test_qnl.py
+          python3 -B contrib/quantum/test/compare-qnl.py
+
       - name: Run the tests
         working-directory: ns-3
         # The test runner is called directly, so that a report of a sanitizer

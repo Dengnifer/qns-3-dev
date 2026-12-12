@@ -1,0 +1,103 @@
+#include "ns3/core-module.h"
+#include "ns3/csma-module.h"
+#include "ns3/internet-module.h"
+#include "ns3/quantum-module.h"
+
+#include <iostream>
+#include <string>
+#include <utility>
+#include <vector>
+
+/**
+ * @file
+ * @ingroup quantum
+ * QNSL experiment $name: sampled swapping on an IPv6 CSMA segment.
+ */
+
+using namespace ns3;
+
+NS_LOG_COMPONENT_DEFINE("QnslSwapExample");
+
+/// Whether the destination reported its result.
+static bool g_finished = false;
+
+/**
+ * Observe the final pair when the last node finishes correcting it.
+ * @param phy Joint state of the network.
+ * @param pair Retained halves at the two ends of the path.
+ * @param app Destination application.
+ */
+static void
+ReportFidelity(Ptr<QuantumPhyEntity> phy,
+               const std::pair<std::string, std::string>& pair,
+               Ptr<const QuantumApplication> app)
+{
+    std::cout << "Fidelity of the pair shared by the first and the last node: "
+              << phy->CalculateFidelity(pair) << std::endl;
+    g_finished = true;
+    Simulator::Stop();
+}
+
+int
+main(int argc, char* argv[])
+{
+    CommandLine cmd(__FILE__);
+    cmd.Parse(argc, argv);
+
+    const std::vector<std::string> owners{
+$owners
+    };
+    NodeContainer nodes;
+    nodes.Create(owners.size());
+    CsmaHelper csma;
+    csma.SetChannelAttribute("DataRate", DataRateValue(DataRate($rate)));
+    csma.SetChannelAttribute("Delay", TimeValue($delay));
+    NetDeviceContainer devices = csma.Install(nodes);
+    InternetStackHelper internet;
+    internet.Install(nodes);
+    Ipv6AddressHelper addresses;
+    addresses.SetBase("2001:1::", Ipv6Prefix(64));
+    addresses.Assign(devices);
+
+    QuantumNetStackHelper stack;
+    Ptr<QuantumPhyEntity> phy = stack.Install(nodes, owners);
+    const auto installLink = [&](uint32_t from, uint32_t to, Time delay, double fidelity) {
+        QuantumChannelHelper link;
+        link.SetChannelAttribute("Delay", TimeValue(delay));
+        link.SetChannelAttribute("ErrorModel",
+                                 PointerValue(CreateObjectWithAttributes<DepolarizingErrorModel>(
+                                     "Fidelity",
+                                     DoubleValue(fidelity))));
+        link.Install(nodes.Get(from), nodes.Get(to));
+    };
+$links
+
+    // The destination holds its half from arrival until correction.
+    Ptr<QuantumNode> last = phy->GetQuantumNode(owners[$destination]);
+    const Address remote = last->GetServiceAddress(QuantumService::ENTANGLEMENT_SWAP);
+    using Pair = std::pair<std::string, std::string>;
+$workload
+
+    ApplicationHelper repeater(QnlRepeaterApplication::GetTypeId());
+    repeater.SetAttribute("Remote", AddressValue(remote));
+    repeater.SetAttribute("PeerOwner", StringValue(last->GetOwner()));
+    repeater.SetAttribute("PacketSize", UintegerValue($packet_size));
+    const auto installRepeater = [&](uint32_t node, Time start, const Pair& inputs) {
+        repeater.SetAttribute("Qubits", PairValue<StringValue, StringValue>(inputs));
+        repeater.Install(nodes.Get(node)).Start(start);
+    };
+$repeaters
+
+    EntanglementSwapDestinationHelper destination(phy, last);
+    destination.SetAttribute("Qubit", StringValue("$final"));
+    destination.SetAttribute("Count", UintegerValue($count));
+    ApplicationContainer receiver = destination.Install();
+    receiver.Get(0)->TraceConnectWithoutContext(
+        "Finished",
+        MakeBoundCallback(&ReportFidelity, phy, Pair{"$initial", "$final"}));
+
+    Simulator::Run();
+    NS_ABORT_MSG_UNLESS(g_finished, "The protocol did not finish");
+    Simulator::Destroy();
+    return 0;
+}

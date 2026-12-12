@@ -1,0 +1,23 @@
+load qnl "swap.qnl" as s;
+experiment Four {
+    simulator { profile: Qns3; classical: CsmaIpv6("1000kbps", 100us); packet_size: 1024; }
+    physical_model { bell_rotation: NoGateNoise; }
+    network line {
+        nodes [A, B, C, D] {}
+        quantum_link(A, B) { delay: 100us; fidelity: 0.95; }
+        quantum_link(B, C) { delay: 100us; fidelity: 0.95; }
+        quantum_link(C, D) { delay: 100us; fidelity: 0.95; }
+    }
+    deploy on line {
+        on node B { install s::Repeater(dst: D, start: 500ms); }
+        on node C { install s::Repeater(dst: D, start: 1s); }
+        on node D { install SwapDestination(count: 2); }
+    }
+    workload {
+        at 100ms on A emit Pair(B);
+        at 100ms on B emit Pair(C);
+        at 100ms on C emit PairTo(D, SwapDestination);
+    }
+    observe { fidelity: BellFidelity(A, D, BellState::PhiPlus); }
+}
+run Four;

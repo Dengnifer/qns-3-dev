@@ -1,0 +1,17 @@
+interface Inputs { task take() -> (Qubit, Qubit); }
+message Swap(bell: BellOutcome);
+
+role Repeater {
+    config dst: NodeId;
+    config start: Timestamp;
+    uses pairs: Inputs;
+    uses qpu: LocalQPU;
+
+    at start {
+        let (left, right) = await pairs.take();
+        match await qpu.bell_measure(left, right) {
+            Ok(b) => send(dst, Swap(b)),
+            Err(_) => { emit SwapFailed(); }
+        }
+    }
+}

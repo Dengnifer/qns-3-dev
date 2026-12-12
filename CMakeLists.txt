@@ -138,6 +138,7 @@ build_lib(
                model/entanglement-swap-adapted-local-application.cc
                model/entanglement-swap-destination-application.cc
                model/entanglement-swap-source-application.cc
+               model/qnl-repeater-application.cc
                model/quantum-application.cc
                model/quantum-backend.cc
                model/quantum-basis.cc
@@ -182,6 +183,7 @@ build_lib(
                model/entanglement-swap-adapted-local-application.h
                model/entanglement-swap-destination-application.h
                model/entanglement-swap-source-application.h
+               model/qnl-repeater-application.h
                model/quantum-application.h
                model/quantum-backend.h
                model/quantum-basis.h

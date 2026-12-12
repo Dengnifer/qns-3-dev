@@ -852,6 +852,50 @@ factory follow `TcpL4Protocol::GetTypeId` and `CreateSocket` in ns-3.49
   ordinary H and CNOT gates. Decoding reverses that list; it performs no
   syndrome measurement or recovery. Neither routine draws an outcome.
 
+## QNL compiler
+
+### 47. Compile one checked path into ordinary qns-3 applications and events
+
+The first Qns3 profile accepts the sampled role and experiment in
+`examples/qnl/`. The parser retains bindings, labels and locations.
+Checking resolves each use of a local half, message and deployment before
+the generator sees the program. The intermediate form records the chain
+of dependencies from the result back to the pair deliveries (decision 41).
+
+- A repeater starts waiting at its own time. It needs the free local halves
+  from the preceding and following links. It measures, consumes both halves,
+  sends Z then X and finishes in one step. The failure arm is checked but
+  unreachable with a valid local Bell measurement here.
+- The last application needs its reserved half and one message from each
+  repeater. Only its `Finished` notification permits the experiment to
+  read the fidelity. We reuse the destination and the UDP header, with
+  an explicit padding size because transmission time affects memory noise.
+- The simulation sets the remote address at installation, using
+  `ApplicationHelper` with the generated type (ns-3.49
+  `src/network/helper/application-helper.h:35,64,83`). The handwritten
+  source helper would create the handwritten class.
+- No extra scheduler: ns-3.49 orders equal timestamps by increasing event
+  ID (`src/core/model/scheduler.h:262-265`) and assigns those IDs in
+  scheduling order (`src/core/model/default-simulator-impl.cc:219-226`).
+  Workload order therefore matters. A separate phase order could change
+  which repeater draws which measurement.
+- We rejected translating text directly: the prototype checker drops
+  information such as tuple bindings, argument labels and deployment
+  targets. Those are needed both for diagnostics and for later verification.
+
+### 48. One generated experiment per checkout
+
+The compiler writes three marked files under fixed names. Node names are
+data. Renaming a role or an experiment cannot collide with a C++ identifier
+or leave a second CMake target behind. The checked-in example builds without
+a generation step. CI regenerates it in a temporary directory and compares
+the bytes as well as running both implementations.
+
+- Rejected: generating in the source tree during a build or rewriting
+  CMake lists on every compilation. An ordinary build should not edit a
+  checkout. The price is an explicit compile command after a source edit.
+  See [the compiler guide](qnl.md).
+
 ## Open questions
 
 - Classical messages are UDP datagrams and are not sent again. While the IP
