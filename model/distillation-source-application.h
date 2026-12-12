@@ -51,8 +51,11 @@ class DistillationSourceApplication : public QuantumApplication
 
     /**
      * Apply Alice's CNOT, measure, and send the outcome to Bob.
+     *
+     * @param goal Alice's half of the pair to keep.
+     * @param measured Alice's half of the pair to measure.
      */
-    void MeasureAndSend();
+    void MeasureAndSend(const std::string& goal, const std::string& measured);
 
     std::pair<std::string, std::string> m_eprGoal; //!< The pair to keep: Alice's and Bob's qubit
     std::pair<std::string, std::string> m_eprMeas; //!< The pair to measure: Alice's and Bob's qubit

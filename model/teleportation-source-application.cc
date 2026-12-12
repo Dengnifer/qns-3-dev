@@ -7,7 +7,6 @@
 #include "teleportation-source-application.h"
 
 #include "quantum-node.h"
-#include "quantum-phy-entity.h"
 #include "qubit.h"
 
 #include "ns3/abort.h"
@@ -75,36 +74,36 @@ void
 TeleportationSourceApplication::DoStartApplication()
 {
     NS_LOG_FUNCTION(this);
+    const auto qubits = m_qubits;
+    const auto target = m_qubit;
     if (m_input)
     {
-        GetQuantumPhyEntity()->GenerateQubitsPure(GetOwner(),
-                                                  m_input->GetStateVector(),
-                                                  {m_qubits.first});
+        GetQuantumNode()->PrepareQubit(qubits.first, m_input->GetStateVector());
     }
-    DistributeEpr({m_qubits.second, m_qubit});
+    DistributeEpr({qubits.second, target});
     // Alice's two qubits are on her node: her measurement depends on nothing
     // that Bob does, and does not wait for his half of the pair to arrive.
-    Schedule(m_delay, &TeleportationSourceApplication::WaitForQubits, this);
+    Schedule(m_delay, &TeleportationSourceApplication::WaitForQubits, this, qubits);
 }
 
 void
-TeleportationSourceApplication::WaitForQubits()
+TeleportationSourceApplication::WaitForQubits(const std::pair<std::string, std::string>& qubits)
 {
-    NS_LOG_FUNCTION(this);
+    NS_LOG_FUNCTION(this << qubits.first << qubits.second);
     // The qubit to teleport may be the result of another protocol of this
     // node, which holds it until it has finished with it; it may also still
     // be on its way to that protocol.
-    ScheduleWhenOwned(GetOwner(),
-                      {m_qubits.first, m_qubits.second},
+    ScheduleWhenOwned({qubits.first, qubits.second},
                       &TeleportationSourceApplication::MeasureAndSend,
-                      this);
+                      this,
+                      qubits);
 }
 
 void
-TeleportationSourceApplication::MeasureAndSend()
+TeleportationSourceApplication::MeasureAndSend(const std::pair<std::string, std::string>& qubits)
 {
-    NS_LOG_FUNCTION(this);
-    const BellOutcome outcome = GetQuantumNode()->BellMeasure(m_qubits.first, m_qubits.second);
+    NS_LOG_FUNCTION(this << qubits.first << qubits.second);
+    const BellOutcome outcome = GetQuantumNode()->BellMeasure(qubits.first, qubits.second);
     SendMessage(QuantumProtocolHeader({outcome.z, outcome.x}));
     // Alice's part is over.
     NotifyFinished();

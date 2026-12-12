@@ -35,10 +35,11 @@ class TeleportationDestinationApplication : public QuantumApplication
     /**
      * Apply the corrections that Alice's outcomes ask for.
      *
+     * @param qubit Bob's half when the wait began.
      * @param zFlag Whether a Z correction is due.
      * @param xFlag Whether an X correction is due.
      */
-    void Correct(bool zFlag, bool xFlag);
+    void Correct(const std::string& qubit, bool zFlag, bool xFlag);
 
     std::string m_qubit; //!< Bob's half of the pair
 };

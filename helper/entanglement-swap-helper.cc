@@ -12,7 +12,6 @@
 #include "ns3/quantum-basis.h"
 #include "ns3/quantum-node.h"
 #include "ns3/quantum-phy-entity.h"
-#include "ns3/uinteger.h"
 
 namespace ns3
 {
@@ -24,8 +23,6 @@ EntanglementSwapSourceHelper::EntanglementSwapSourceHelper(Ptr<QuantumPhyEntity>
 {
     SetHome(srcOwner);
     SetPeer(dstOwner, QuantumService::ENTANGLEMENT_SWAP);
-    // Payload size of the two-bit outcome message of the original implementation.
-    SetAttribute("PacketSize", UintegerValue(1024));
 }
 
 EntanglementSwapDestinationHelper::EntanglementSwapDestinationHelper(Ptr<QuantumPhyEntity> qphyent,

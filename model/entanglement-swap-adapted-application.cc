@@ -72,16 +72,15 @@ EntanglementSwapAdaptedApplication::DoStartApplication()
     ScheduleWhenOwned(QuantumPhyEntity::SIMULATOR_OWNER,
                       qubits,
                       &EntanglementSwapAdaptedApplication::EntanglementSwapping,
-                      this);
+                      this,
+                      qubits);
 }
 
 void
-EntanglementSwapAdaptedApplication::EntanglementSwapping()
+EntanglementSwapAdaptedApplication::EntanglementSwapping(const std::vector<std::string>& qubits)
 {
-    NS_LOG_FUNCTION(this);
+    NS_LOG_FUNCTION(this << qubits.size());
     Ptr<QuantumPhyEntity> qphyent = GetQuantumPhyEntity();
-    const std::size_t nNodes = m_qubitsFormer.size();
-    const std::string lastQubit = m_qubitsFormer[nNodes - 1];
 
     // The ancillas accumulate the parity of the X and Z flags of all repeaters.
     const std::string simulator = QuantumPhyEntity::SIMULATOR_OWNER;
@@ -90,16 +89,17 @@ EntanglementSwapAdaptedApplication::EntanglementSwapping()
     qphyent->GenerateQubitsPure(simulator, QuantumState::KET_0, {flagX});
     qphyent->GenerateQubitsPure(simulator, QuantumState::KET_0, {flagZ});
 
-    for (std::size_t rank = 1; rank + 1 < nNodes; ++rank)
+    // Each repeater holds the end of one link and the start of the next.
+    for (std::size_t i = 1; i + 1 < qubits.size(); i += 2)
     {
-        const std::string former = m_qubitsFormer[rank];
-        const std::string latter = m_qubitsLatter[rank];
+        const auto& former = qubits[i];
+        const auto& latter = qubits[i + 1];
 
         QuantumExactRoutines::BellRotate(qphyent, former, latter);
         QuantumExactRoutines::FoldBellFlags(qphyent, {former, latter}, {flagZ, flagX});
     }
 
-    QuantumExactRoutines::PauliCorrect(GetQuantumNode(), {flagZ, flagX}, lastQubit);
+    QuantumExactRoutines::PauliCorrect(GetQuantumNode(), {flagZ, flagX}, qubits.back());
 
     // Simplify the state so that reading the result is cheap.
     qphyent->Compact();

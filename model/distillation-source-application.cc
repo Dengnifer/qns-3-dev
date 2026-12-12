@@ -61,16 +61,22 @@ void
 DistillationSourceApplication::DoStartApplication()
 {
     NS_LOG_FUNCTION(this);
-    DistributeEpr(m_eprGoal);
-    Schedule(m_interval, &DistillationSourceApplication::DistributeEpr, this, m_eprMeas);
-    Schedule(2 * m_interval, &DistillationSourceApplication::MeasureAndSend, this);
+    const auto goal = m_eprGoal;
+    const auto measured = m_eprMeas;
+    DistributeEpr(goal);
+    Schedule(m_interval, &DistillationSourceApplication::DistributeEpr, this, measured);
+    Schedule(2 * m_interval,
+             &DistillationSourceApplication::MeasureAndSend,
+             this,
+             goal.first,
+             measured.first);
 }
 
 void
-DistillationSourceApplication::MeasureAndSend()
+DistillationSourceApplication::MeasureAndSend(const std::string& goal, const std::string& measured)
 {
-    NS_LOG_FUNCTION(this);
-    const bool outcome = GetQuantumNode()->DistillStep(m_eprGoal.first, m_eprMeas.first);
+    NS_LOG_FUNCTION(this << goal << measured);
+    const bool outcome = GetQuantumNode()->DistillStep(goal, measured);
     SendMessage(QuantumProtocolHeader({outcome}));
 }
 

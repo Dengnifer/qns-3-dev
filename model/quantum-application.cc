@@ -41,20 +41,19 @@ class QuantumApplicationScope
     /**
      * Constructor.
      *
-     * @param qphyent The quantum physical entity.
-     * @param actor The application that acts, or null for a Finished sink.
+     * @param phy The quantum physical entity.
+     * @param actor The application that acts, or null for Free and Finished sinks.
      */
-    QuantumApplicationScope(Ptr<QuantumPhyEntity> qphyent, const QuantumApplication* actor)
-        : m_qphyent(qphyent),
-          m_previousActor(qphyent->m_actor),
+    QuantumApplicationScope(Ptr<QuantumPhyEntity> phy, const QuantumApplication* actor)
+        : m_phy(phy),
+          m_previousActor(std::exchange(phy->m_actor, actor)),
           m_previousApplication(std::exchange(QuantumPhyEntity::g_activeApplication, actor))
     {
-        m_qphyent->SetActor(actor);
     }
 
     ~QuantumApplicationScope()
     {
-        m_qphyent->SetActor(m_previousActor);
+        m_phy->m_actor = m_previousActor;
         QuantumPhyEntity::g_activeApplication = m_previousApplication;
     }
 
@@ -62,7 +61,7 @@ class QuantumApplicationScope
     QuantumApplicationScope& operator=(const QuantumApplicationScope&) = delete;
 
   private:
-    Ptr<QuantumPhyEntity> m_qphyent;          //!< The quantum physical entity
+    Ptr<QuantumPhyEntity> m_phy;              //!< The quantum physical entity
     const Object* m_previousActor;            ///< Previous actor in this network
     const Application* m_previousApplication; ///< Previous caller on this thread
 };
@@ -74,16 +73,18 @@ QuantumApplication::GetTypeId()
         TypeId("ns3::QuantumApplication")
             .SetParent<Application>()
             .SetGroupName("Quantum")
-            .AddAttribute("Local",
-                          "The address on which the application receives messages, made of "
-                          "an IP address of its node and a UDP port. If not set, the "
-                          "application sends from a port that the node picks, and only "
-                          "receives replies to its own messages.",
-                          AddressValue(),
-                          MakeAddressAccessor(&QuantumApplication::m_local),
-                          MakeAddressChecker())
+            .AddAttribute(
+                "Local",
+                "The address on which the application receives messages, made of "
+                "an IP address of its node and a nonzero UDP port. If not set, the "
+                "application sends from a port that the node picks, and only "
+                "receives replies to its own messages. Set before initialization.",
+                AddressValue(),
+                MakeAddressAccessor(&QuantumApplication::SetLocal, &QuantumApplication::GetLocal),
+                MakeAddressChecker())
             .AddAttribute("Remote",
-                          "The address of the peer, made of its IP address and its UDP port.",
+                          "The IP address and UDP port of the peer. For Bell pairs use the "
+                          "same nonzero port as the receiver's Local address.",
                           AddressValue(),
                           MakeAddressAccessor(&QuantumApplication::m_remote),
                           MakeAddressChecker())
@@ -133,6 +134,22 @@ QuantumApplication::DoDispose()
 }
 
 void
+QuantumApplication::SetLocal(const Address& local)
+{
+    NS_LOG_FUNCTION(this << local);
+    NS_ABORT_MSG_IF(IsInitialized() && local != m_local,
+                    "Set Local before initialization so UDP and the Bell pair service "
+                    "use the same port");
+    m_local = local;
+}
+
+Address
+QuantumApplication::GetLocal() const
+{
+    return m_local;
+}
+
+void
 QuantumApplication::DoInitialize()
 {
     NS_LOG_FUNCTION(this);
@@ -152,20 +169,19 @@ void
 QuantumApplication::StartApplication()
 {
     NS_LOG_FUNCTION(this);
-    m_qphyent = GetQuantumNode()->GetQuantumPhyEntity();
+    m_phy = GetQuantumNode()->GetQuantumPhyEntity();
     // A waiting step may become ready when a qubit enters a memory and when
     // another protocol frees a qubit.
-    m_qphyent->TraceConnectWithoutContext("Store",
-                                          MakeCallback(&QuantumApplication::NotifyQubit, this));
-    m_qphyent->TraceConnectWithoutContext("Free",
-                                          MakeCallback(&QuantumApplication::NotifyQubit, this));
+    m_phy->TraceConnectWithoutContext("Store",
+                                      MakeCallback(&QuantumApplication::NotifyQubit, this));
+    m_phy->TraceConnectWithoutContext("Free", MakeCallback(&QuantumApplication::NotifyQubit, this));
 
     if (!m_local.IsInvalid())
     {
         OpenSocket();
         NS_ABORT_MSG_IF(m_socket->Bind(m_local) == -1, "Failed to bind to " << m_local);
     }
-    const QuantumApplicationScope acting(m_qphyent, this);
+    const QuantumApplicationScope acting(m_phy, this);
     DoStartApplication();
 }
 
@@ -198,17 +214,15 @@ QuantumApplication::Close()
         m_socket->Close();
         m_socket = nullptr;
     }
-    if (m_qphyent)
+    if (m_phy)
     {
-        m_qphyent->TraceDisconnectWithoutContext(
-            "Store",
-            MakeCallback(&QuantumApplication::NotifyQubit, this));
-        m_qphyent->TraceDisconnectWithoutContext(
-            "Free",
-            MakeCallback(&QuantumApplication::NotifyQubit, this));
+        m_phy->TraceDisconnectWithoutContext("Store",
+                                             MakeCallback(&QuantumApplication::NotifyQubit, this));
+        m_phy->TraceDisconnectWithoutContext("Free",
+                                             MakeCallback(&QuantumApplication::NotifyQubit, this));
         // What this protocol still holds, it has not finished with, and now
         // never will: nothing frees those qubits any more.
-        m_qphyent = nullptr;
+        m_phy = nullptr;
     }
 }
 
@@ -223,7 +237,7 @@ QuantumApplication::Track(const EventId& event)
 void
 QuantumApplication::RunStep(Ptr<EventImpl> step)
 {
-    const QuantumApplicationScope acting(m_qphyent, this);
+    const QuantumApplicationScope acting(m_phy, this);
     step->Invoke();
 }
 
@@ -231,7 +245,7 @@ void
 QuantumApplication::Hold(const std::vector<std::string>& qubits)
 {
     NS_LOG_FUNCTION(this << qubits.size());
-    m_qphyent->HoldQubits(qubits, this);
+    m_phy->HoldQubits(qubits, this);
 }
 
 void
@@ -282,11 +296,10 @@ QuantumApplication::RunWaiting()
     for (std::size_t i = 0; i < m_waiting.size();)
     {
         const Waiting& waiting = m_waiting[i];
-        if (m_qphyent->IsOwner(waiting.owner, waiting.qubits) &&
-            m_qphyent->IsFree(waiting.qubits, this))
+        if (m_phy->IsOwner(waiting.owner, waiting.qubits) && m_phy->IsFree(waiting.qubits, this))
         {
             // The step takes the qubits: from now on this protocol uses them.
-            m_qphyent->HoldQubits(waiting.qubits, this);
+            m_phy->HoldQubits(waiting.qubits, this);
             Ptr<EventImpl> step = waiting.step;
             m_waiting.erase(m_waiting.begin() + i);
             RunStep(step);
@@ -322,7 +335,7 @@ QuantumApplication::HandleRead(Ptr<Socket> socket)
         packet->RemoveHeader(message);
         NS_LOG_INFO("At " << Simulator::Now().As(Time::S) << " " << GetOwner() << " received ("
                           << message << ")");
-        const QuantumApplicationScope acting(m_qphyent, this);
+        const QuantumApplicationScope acting(m_phy, this);
         HandleMessage(message, from);
     }
 }
@@ -348,7 +361,7 @@ void
 QuantumApplication::SendMessageTo(const QuantumProtocolHeader& message, const Address& to)
 {
     NS_LOG_FUNCTION(this << message << to);
-    NS_ABORT_MSG_UNLESS(m_qphyent,
+    NS_ABORT_MSG_UNLESS(m_phy,
                         "A quantum application of " << GetOwner() << " sends while not running");
     if (!m_socket)
     {
@@ -377,11 +390,9 @@ QuantumApplication::NotifyFinished()
 {
     NS_LOG_FUNCTION(this);
     m_finished = true;
-    // A protocol that has finished has no more work to do on any qubit.
-    m_qphyent->FreeAllQubits(this);
-    // The sinks are code of the simulation script, not of this protocol: a
-    // qubit that one of them creates is not a qubit of this protocol.
-    const QuantumApplicationScope simulation(m_qphyent, nullptr);
+    // Both Free and Finished sinks run as the simulation script.
+    const QuantumApplicationScope simulation(m_phy, nullptr);
+    m_phy->FreeAllQubits(this);
     m_finishedTrace(this);
 }
 
@@ -394,7 +405,7 @@ QuantumApplication::IsFinished() const
 Ptr<QuantumPhyEntity>
 QuantumApplication::GetQuantumPhyEntity() const
 {
-    return m_qphyent;
+    return m_phy;
 }
 
 Ptr<DistributeEprProtocol>

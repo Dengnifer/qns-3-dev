@@ -37,8 +37,9 @@ class EntanglementSwapDestinationApplication : public QuantumApplication
 
     /**
      * Apply the corrections that the outcomes of all repeaters ask for.
+     * @param qubit The last half selected when the wait began.
      */
-    void Correct();
+    void Correct(const std::string& qubit);
 
     std::string m_qubit; //!< The qubit of this node
     uint32_t m_count{0}; //!< Number of repeater nodes still to report

@@ -24,11 +24,9 @@ class QuantumPhyEntity;
  *
  * On top of ApplicationHelper, the class knows on which node an application
  * belongs and which node it works with, and wires the classical messages
- * between the two: when it installs an application, it sets the PeerOwner,
- * Local and Remote attributes from the owner names and service names that
- * the derived helper declared. The nodes must therefore have their IP
- * addresses before Install() is called, as for the application helpers of
- * ns-3.
+ * between the two. At installation it resolves missing Local and Remote
+ * addresses from the declared services, using the nodes' IP addresses at
+ * that time. An explicit PeerOwner must agree with the declared peer.
  */
 class QuantumApplicationHelper : public ApplicationHelper
 {
@@ -78,7 +76,7 @@ class QuantumApplicationHelper : public ApplicationHelper
     /**
      * Name the node that the application works with, and make the
      * application send its messages to a service of that node. Install()
-     * sets the PeerOwner and Remote attributes accordingly.
+     * fills in the PeerOwner and Remote attributes if unset.
      *
      * @param owner Owner name of the node.
      * @param service Name of the service; see QuantumNode::GetServicePort().
@@ -100,7 +98,7 @@ class QuantumApplicationHelper : public ApplicationHelper
 
     /**
      * Make the application receive messages on a service of its node.
-     * Install() sets the Local attribute accordingly.
+     * Install() fills in the Local attribute if unset.
      *
      * @param service Name of the service; see QuantumNode::GetServicePort().
      */
@@ -109,11 +107,11 @@ class QuantumApplicationHelper : public ApplicationHelper
     Ptr<Application> DoInstall(Ptr<Node> node) override;
 
   private:
-    Ptr<QuantumPhyEntity> m_qphyent; //!< The quantum physical entity
-    std::string m_home;              //!< Owner name of the node Install() installs on
-    std::string m_service;           //!< Service the application receives on, if any
-    std::string m_peerOwner;         //!< Owner name of the peer, if any
-    std::string m_peerService;       //!< Service of the peer that messages are sent to
+    Ptr<QuantumPhyEntity> m_phy; //!< The quantum physical entity
+    std::string m_home;          //!< Owner name of the node Install() installs on
+    std::string m_service;       //!< Service the application receives on, if any
+    std::string m_peerOwner;     //!< Owner name of the peer, if any
+    std::string m_peerService;   //!< Service of the peer that messages are sent to
 };
 
 } // namespace ns3

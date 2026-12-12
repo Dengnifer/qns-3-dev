@@ -52,19 +52,22 @@ DistillationDestinationApplication::HandleMessage(const QuantumProtocolHeader& m
                     "Malformed distillation outcome (" << message << ")");
     const bool outcomeAlice = message.GetBits()[0];
     // The outcome may overtake the qubits; Bob's part waits for both of them.
-    ScheduleWhenOwned(GetOwner(),
-                      {m_qubits.first, m_qubits.second},
+    ScheduleWhenOwned({m_qubits.first, m_qubits.second},
                       &DistillationDestinationApplication::MeasureAndReply,
                       this,
+                      m_qubits,
                       outcomeAlice,
                       from);
 }
 
 void
-DistillationDestinationApplication::MeasureAndReply(bool outcomeAlice, const Address& from)
+DistillationDestinationApplication::MeasureAndReply(
+    const std::pair<std::string, std::string>& qubits,
+    bool outcomeAlice,
+    const Address& from)
 {
-    NS_LOG_FUNCTION(this << outcomeAlice << from);
-    const bool outcomeBob = GetQuantumNode()->DistillStep(m_qubits.first, m_qubits.second);
+    NS_LOG_FUNCTION(this << qubits.first << qubits.second << outcomeAlice << from);
+    const bool outcomeBob = GetQuantumNode()->DistillStep(qubits.first, qubits.second);
 
     m_win = outcomeAlice == outcomeBob;
     SendMessageTo(QuantumProtocolHeader({m_win}), from);

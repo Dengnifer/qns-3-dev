@@ -408,6 +408,12 @@ QuantumPhyEntity::PartialTrace(const std::vector<std::string>& qubits)
     NS_LOG_FUNCTION(this << qubits.size());
     NS_ABORT_MSG_UNLESS(IsOwner(SIMULATOR_OWNER, qubits),
                         "A qubit to discard does not exist or is crossing a channel");
+    DoPartialTrace(qubits);
+}
+
+void
+QuantumPhyEntity::DoPartialTrace(const std::vector<std::string>& qubits)
+{
     // Noise on a qubit that is discarded changes nothing.
     GetBackend()->PartialTrace(qubits);
     for (const auto& qubit : qubits)
@@ -562,12 +568,12 @@ void
 QuantumPhyEntity::FreeAllQubits(const Object* holder)
 {
     NS_LOG_FUNCTION(this << holder);
-    std::vector<std::string> freed;
+    std::vector<std::pair<std::string, std::string>> freed;
     for (auto it = m_holds.begin(); it != m_holds.end();)
     {
         if (it->second == holder)
         {
-            freed.push_back(it->first);
+            freed.emplace_back(m_qubits.at(it->first).owner, it->first);
             it = m_holds.erase(it);
         }
         else
@@ -575,11 +581,10 @@ QuantumPhyEntity::FreeAllQubits(const Object* holder)
             ++it;
         }
     }
-    // A sink of the trace is code of the simulation, which may create a
-    // qubit and so change the map; the sinks run after the loop.
-    for (const auto& qubit : freed)
+    // A synchronous sink may discard even the next qubit to be reported.
+    for (const auto& [owner, qubit] : freed)
     {
-        m_freeTrace(m_qubits.at(qubit).owner, qubit);
+        m_freeTrace(owner, qubit);
     }
 }
 
@@ -606,12 +611,6 @@ QuantumPhyEntity::RequireFree(const std::string& owner,
                                  "finished, or it stopped before it finished. A step of an "
                                  "application that needs such a qubit waits for it with "
                                  "QuantumApplication::ScheduleWhenOwned()");
-}
-
-void
-QuantumPhyEntity::SetActor(const Object* actor)
-{
-    m_actor = actor;
 }
 
 bool

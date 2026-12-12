@@ -25,8 +25,11 @@ class QnlRepeaterApplication : public QuantumApplication
   private:
     void DoStartApplication() override;
 
-    /// Consume both inputs and send the classical outcome in the same event.
-    void MeasureAndSend();
+    /**
+     * Consume both inputs and send the classical outcome in the same event.
+     * @param qubits The two halves selected when the wait began.
+     */
+    void MeasureAndSend(const std::pair<std::string, std::string>& qubits);
 
     std::pair<std::string, std::string> m_qubits; ///< Previous and next halves
 };

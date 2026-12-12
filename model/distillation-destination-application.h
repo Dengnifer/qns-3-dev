@@ -43,10 +43,13 @@ class DistillationDestinationApplication : public QuantumApplication
     /**
      * Do Bob's part of the round and tell Alice the verdict.
      *
+     * @param qubits The two halves selected when the wait began.
      * @param outcomeAlice Alice's measurement outcome.
      * @param from Address to send the verdict to.
      */
-    void MeasureAndReply(bool outcomeAlice, const Address& from);
+    void MeasureAndReply(const std::pair<std::string, std::string>& qubits,
+                         bool outcomeAlice,
+                         const Address& from);
 
     std::pair<std::string, std::string>
         m_qubits;      //!< Bob's qubits of the goal pair and of the pair to measure

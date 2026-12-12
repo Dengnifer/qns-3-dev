@@ -22,6 +22,9 @@
  * simulation with a message:
  *
  * - discard: a qubit is discarded while it is crossing a quantum channel;
+ * - flight: a node discards a qubit still in flight;
+ * - foreign-discard: a node discards a qubit at its neighbor;
+ * - held-discard: another application tries to discard a held qubit;
  * - send: a protocol sends a classical message to a node that the sender
  *   cannot reach;
  * - noise: a default noise model of the physical layer is set to null;
@@ -29,6 +32,10 @@
  * - impatient: another protocol of the node does;
  * - absent: a qubit is sent to an application that its node does not have;
  * - twice: two applications of a node receive for the same service;
+ * - peer: a helper targets two different peers;
+ * - local: a script changes the receiving address after binding;
+ * - local4, local6: a receiver registers port zero over IPv4 or IPv6;
+ * - remote4, remote6: a sender addresses a pair to port zero over IPv4 or IPv6;
  * - nopeer: an application asks for a pair with a peer application that the
  *   script has not named;
  * - simulator-node: a script creates a node with the simulator's reserved name;
@@ -52,6 +59,13 @@ NS_LOG_COMPONENT_DEFINE("QuantumRefusalExample");
  */
 class ImpatientApplication : public QuantumApplication
 {
+  public:
+    /** @param discard Whether to discard B0 instead of correcting it. */
+    explicit ImpatientApplication(bool discard)
+        : m_discard(discard)
+    {
+    }
+
   private:
     void DoStartApplication() override
     {
@@ -59,12 +73,23 @@ class ImpatientApplication : public QuantumApplication
     }
 
     /**
-     * Flip B0, whoever holds it.
+     * Use B0, whoever holds it.
      */
     void Act()
     {
-        GetQuantumPhyEntity()->ApplyGate(GetOwner(), QuantumGate::PAULI_X, {}, {"B0"});
+        Ptr<QuantumNode> node = GetQuantumNode();
+        if (m_discard)
+        {
+            node->PrepareQubit("spare", QuantumState::KET_0);
+            node->Discard({"spare", "B0"});
+        }
+        else
+        {
+            node->PauliCorrect("B0", {false, true});
+        }
     }
+
+    bool m_discard; ///< Try to discard the busy qubit
 };
 
 /**
@@ -85,7 +110,7 @@ class RemoteCorrectionApplication : public QuantumApplication
   private:
     void DoStartApplication() override
     {
-        ScheduleWhenOwned(GetOwner(), {"B0"}, [this]() {
+        ScheduleWhenOwned({"B0"}, [this]() {
             GetQuantumPhyEntity()->GetQuantumNode("Alice")->PauliCorrect("A0", {false, true});
             NotifyFinished();
         });
@@ -107,7 +132,7 @@ class CrossNetworkApplication : public QuantumApplication
   private:
     void DoStartApplication() override
     {
-        ScheduleWhenOwned(GetOwner(), {"B0"}, [this]() {
+        ScheduleWhenOwned({"B0"}, [this]() {
             NotifyFinished();
             m_otherBob->PauliCorrect("B0", {false, true});
         });
@@ -122,11 +147,13 @@ main(int argc, char* argv[])
     std::string mistake = "discard";
 
     CommandLine cmd(__FILE__);
-    cmd.AddValue("mistake",
-                 "The mistake to make: discard, send, noise, busy, impatient, absent, twice, "
-                 "nopeer, simulator-node, duplicate-node, foreign-actor, foreign-network, "
-                 "foreign-rotation, code-type or code-block",
-                 mistake);
+    cmd.AddValue(
+        "mistake",
+        "The mistake to make: discard, send, noise, busy, impatient, absent, twice, "
+        "peer, local, local4, local6, remote4, remote6, nopeer, simulator-node, duplicate-node, "
+        "foreign-actor, foreign-network, "
+        "flight, foreign-discard, held-discard, foreign-rotation, code-type or code-block",
+        mistake);
     cmd.Parse(argc, argv);
 
     // Two nodes with a network stack, but with no classical link between them.
@@ -181,7 +208,8 @@ main(int argc, char* argv[])
         qphyent->GenerateQubitsPure("Alice", QuantumState::BELL, {"A0", "A1"});
         qphyent->GetQuantumNode("Bob")->BellRotate("A0", "A1", BellRotation::NO_GATE_NOISE);
     }
-    else if (mistake == "discard" || mistake == "foreign-actor" || mistake == "foreign-network")
+    else if (mistake == "discard" || mistake == "foreign-actor" || mistake == "foreign-network" ||
+             mistake == "flight" || mistake == "foreign-discard")
     {
         // Bob's half of the pair is on the channel from 0 to 10 ms.
         Simulator::Schedule(Seconds(0),
@@ -195,6 +223,13 @@ main(int argc, char* argv[])
                                 &QuantumPhyEntity::PartialTrace,
                                 qphyent,
                                 std::vector<std::string>{"B0"});
+        }
+        else if (mistake == "flight" || mistake == "foreign-discard")
+        {
+            Simulator::Schedule(MilliSeconds(mistake == "flight" ? 5 : 15),
+                                &QuantumNode::Discard,
+                                qphyent->GetQuantumNode("Alice"),
+                                std::vector<std::string>{"A0", "B0"});
         }
         else if (mistake == "foreign-network")
         {
@@ -221,12 +256,17 @@ main(int argc, char* argv[])
         }
     }
     else if (mistake == "send" || mistake == "busy" || mistake == "impatient" ||
-             mistake == "absent" || mistake == "twice")
+             mistake == "held-discard" || mistake == "absent" || mistake == "twice" ||
+             mistake == "peer" || mistake == "local")
     {
         // A teleportation from Alice to Bob. Bob gets an address by hand that
         // no route of Alice leads to.
         qphyent->GetQuantumNode("Bob")->SetAddress(Ipv4Address("10.9.9.9"));
         TeleportationSourceHelper srcHelper(qphyent, "Alice", "Bob");
+        if (mistake == "peer")
+        {
+            srcHelper.SetAttribute("PeerOwner", StringValue("Alice"));
+        }
         srcHelper.SetAttribute("Qubits", PairValue<StringValue, StringValue>({"A0", "A1"}));
         srcHelper.SetAttribute("Qubit", StringValue("B0"));
         srcHelper.SetAttribute("Input",
@@ -238,7 +278,15 @@ main(int argc, char* argv[])
         {
             // With "send" nothing else is wrong: Alice measures after 100 ms
             // and cannot send her outcomes.
-            dstHelper.Install();
+            auto app = dstHelper.Install().Get(0);
+            if (mistake == "local")
+            {
+                app->SetStartTime(MilliSeconds(20));
+                Simulator::Schedule(MilliSeconds(5), [app]() {
+                    app->SetAttribute("Local",
+                                      AddressValue(InetSocketAddress(Ipv4Address::GetAny(), 8000)));
+                });
+            }
         }
         // With "absent" the qubit B0 arrives after 10 ms for an application
         // that Bob does not have.
@@ -247,12 +295,13 @@ main(int argc, char* argv[])
             // A second application of Bob receives for the same service.
             dstHelper.Install();
         }
-        if (mistake == "impatient")
+        if (mistake == "impatient" || mistake == "held-discard")
         {
             // B0 arrives after 10 ms. From then on Bob's application holds it,
             // until it has corrected it. Another protocol of Bob acts on it
             // before, instead of waiting for it.
-            nodes.Get(1)->AddApplication(CreateObject<ImpatientApplication>());
+            nodes.Get(1)->AddApplication(
+                CreateObject<ImpatientApplication>(mistake == "held-discard"));
         }
         if (mistake == "busy")
         {
@@ -266,12 +315,29 @@ main(int argc, char* argv[])
                                 std::vector<std::string>{"B0"});
         }
     }
-    else if (mistake == "nopeer")
+    else if (mistake == "local4" || mistake == "local6")
     {
-        // An application asks for a pair with its peer application, and the
-        // script has not said which application that is: Remote is not set.
+        const Address local = mistake == "local4"
+                                  ? Address(InetSocketAddress(Ipv4Address::GetAny()))
+                                  : Address(Inet6SocketAddress(Ipv6Address::GetAny()));
+        TeleportationDestinationHelper receiver(qphyent, "Alice", "Bob");
+        receiver.SetAttribute("Local", AddressValue(local));
+        receiver.Install();
+    }
+    else if (mistake == "nopeer" || mistake == "remote4" || mistake == "remote6")
+    {
+        // Remote is missing or names a node without a service port.
         Ptr<PairingApplication> app = CreateObject<PairingApplication>();
         app->SetAttribute("PeerOwner", StringValue("Bob"));
+        if (mistake == "remote4")
+        {
+            app->SetAttribute("Remote", AddressValue(InetSocketAddress(Ipv4Address("10.9.9.9"))));
+        }
+        else if (mistake == "remote6")
+        {
+            app->SetAttribute("Remote",
+                              AddressValue(Inet6SocketAddress(Ipv6Address("2001:db8::2"))));
+        }
         nodes.Get(0)->AddApplication(app);
     }
     else if (mistake == "noise")
@@ -285,12 +351,13 @@ main(int argc, char* argv[])
     }
     else
     {
-        NS_ABORT_MSG(
-            "Unknown mistake "
-            << mistake
-            << "; use discard, send, noise, busy, impatient, absent, "
-               "twice, nopeer, simulator-node, duplicate-node, "
-               "foreign-actor, foreign-network, foreign-rotation, code-type or code-block");
+        NS_ABORT_MSG("Unknown mistake "
+                     << mistake
+                     << "; use discard, send, noise, busy, impatient, absent, "
+                        "twice, peer, local, local4, local6, remote4, remote6, nopeer, "
+                        "simulator-node, duplicate-node, "
+                        "foreign-actor, foreign-network, flight, foreign-discard, held-discard, "
+                        "foreign-rotation, code-type or code-block");
     }
 
     Simulator::Run();

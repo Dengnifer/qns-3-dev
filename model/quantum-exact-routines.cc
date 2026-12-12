@@ -9,8 +9,12 @@
 #include "quantum-node.h"
 #include "quantum-phy-entity.h"
 
+#include "ns3/log.h"
+
 namespace ns3
 {
+
+NS_LOG_COMPONENT_DEFINE("QuantumExactRoutines");
 
 namespace
 {
@@ -24,6 +28,7 @@ namespace
 void
 XorFlag(Ptr<QuantumPhyEntity> phy, const std::string& input, const std::string& accumulated)
 {
+    NS_LOG_FUNCTION(phy << input << accumulated);
     phy->ApplyGate(QuantumPhyEntity::SIMULATOR_OWNER, QuantumGate::CNOT, {}, {accumulated, input});
     phy->PartialTrace({input});
 }
@@ -35,6 +40,7 @@ QuantumExactRoutines::BellRotate(Ptr<QuantumPhyEntity> phy,
                                  const std::string& first,
                                  const std::string& second)
 {
+    NS_LOG_FUNCTION(phy << first << second);
     phy->ApplyGate(QuantumPhyEntity::SIMULATOR_OWNER, QuantumGate::CNOT, {}, {second, first});
     phy->ApplyGate(QuantumPhyEntity::SIMULATOR_OWNER, QuantumGate::HADAMARD, {}, {first});
 }
@@ -44,31 +50,33 @@ QuantumExactRoutines::FoldBellFlags(Ptr<QuantumPhyEntity> phy,
                                     const std::pair<std::string, std::string>& input,
                                     const std::pair<std::string, std::string>& accumulated)
 {
+    NS_LOG_FUNCTION(phy << input.first << input.second << accumulated.first << accumulated.second);
     XorFlag(phy, input.second, accumulated.second);
     XorFlag(phy, input.first, accumulated.first);
 }
 
 void
 QuantumExactRoutines::PauliCorrect(Ptr<QuantumNode> destination,
-                                   const std::pair<std::string, std::string>& flags,
+                                   const std::pair<std::string, std::string>& bellFlags,
                                    const std::string& target)
 {
+    NS_LOG_FUNCTION(destination << bellFlags.first << bellFlags.second << target);
     Ptr<QuantumPhyEntity> phy = destination->GetQuantumPhyEntity();
     const std::string owner = destination->GetOwner();
     phy->ApplyControlledOperation(owner,
                                   QuantumGate::PAULI_X,
                                   QuantumGate::CNOT,
                                   {},
-                                  {flags.second},
+                                  {bellFlags.second},
                                   {target});
-    phy->PartialTrace({flags.second});
+    phy->PartialTrace({bellFlags.second});
     phy->ApplyControlledOperation(owner,
                                   QuantumGate::PAULI_Z,
                                   QuantumGate::CZ,
                                   {},
-                                  {flags.first},
+                                  {bellFlags.first},
                                   {target});
-    phy->PartialTrace({flags.first});
+    phy->PartialTrace({bellFlags.first});
 }
 
 void
@@ -77,6 +85,7 @@ QuantumExactRoutines::AccumulateSuccess(Ptr<QuantumPhyEntity> phy,
                                         const std::string& bob,
                                         const std::string& success)
 {
+    NS_LOG_FUNCTION(phy << alice << bob << success);
     const std::string& simulator = QuantumPhyEntity::SIMULATOR_OWNER;
     XorFlag(phy, alice, bob);
     phy->ApplyGate(simulator, QuantumGate::PAULI_X, {}, {bob});

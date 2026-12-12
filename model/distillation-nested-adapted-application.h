@@ -13,6 +13,7 @@
 #include "ns3/address.h"
 #include "ns3/nstime.h"
 
+#include <cstddef>
 #include <deque>
 #include <string>
 #include <vector>
@@ -111,7 +112,9 @@ class DistillationNestedAdaptedApplication : public QuantumApplication
 
     std::vector<std::string> m_srcQubits; //!< Alice's qubits, one per pair; empty at Bob
     std::vector<std::string> m_dstQubits; //!< Bob's qubits, one per pair; not used at Bob
-    std::string m_flagQubit;              //!< Name of the flag qubit
+    std::string m_flagQubit;              //!< Configured name of the flag qubit
+    std::string m_successFlag;            //!< Flag prepared by Alice at startup
+    std::size_t m_nPairs{0};              //!< Number of pairs selected at startup; zero at Bob
     Time m_interval;                      //!< Time between two steps of Alice
     Time m_occupied;                      //!< Time of Alice's first free step, from the start
     uint32_t m_nRoundsDone{0};            //!< Alice: number of rounds that Bob has finished

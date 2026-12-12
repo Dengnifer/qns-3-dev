@@ -113,8 +113,10 @@ class CompilerTest(unittest.TestCase):
         files = generate(program)
         app = files["model/qnl-repeater-application.cc"]
         self.assertIn(
-            "BellMeasure(m_qubits.second, m_qubits.first, BellRotation::NODE_GATE_NOISE)", app
+            "BellMeasure(qubits.second, qubits.first, BellRotation::NODE_GATE_NOISE)", app
         )
+        self.assertIn("node->Discard({qubits.second, qubits.first})", app)
+        self.assertNotIn("GetQuantumPhyEntity", app)
         driver = files["examples/qnsl-swap-example.cc"]
         self.assertLess(driver.index("pair1a"), driver.index("pair0a"))
         for fragment in ("NanoSeconds(1000500)", "Seconds(2)", "0.85", "UintegerValue(8)",

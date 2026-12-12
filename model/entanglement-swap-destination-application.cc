@@ -54,18 +54,18 @@ EntanglementSwapDestinationApplication::HandleMessage(const QuantumProtocolHeade
     if (--m_count == 0)
     {
         // The outcomes may overtake the qubit; the corrections wait for it.
-        ScheduleWhenOwned(GetOwner(),
-                          {m_qubit},
+        ScheduleWhenOwned({m_qubit},
                           &EntanglementSwapDestinationApplication::Correct,
-                          this);
+                          this,
+                          m_qubit);
     }
 }
 
 void
-EntanglementSwapDestinationApplication::Correct()
+EntanglementSwapDestinationApplication::Correct(const std::string& qubit)
 {
-    NS_LOG_FUNCTION(this);
-    GetQuantumNode()->PauliCorrect(m_qubit, {m_flagZ, m_flagX});
+    NS_LOG_FUNCTION(this << qubit);
+    GetQuantumNode()->PauliCorrect(qubit, {m_flagZ, m_flagX});
     NotifyFinished();
 }
 

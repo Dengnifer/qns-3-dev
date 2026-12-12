@@ -33,21 +33,29 @@ namespace
  * Get the port of a socket address.
  *
  * @param address An InetSocketAddress or an Inet6SocketAddress.
- * @return The port.
+ * @return The nonzero port of the receiving application.
  */
 uint16_t
 GetPort(const Address& address)
 {
+    uint16_t port;
     if (InetSocketAddress::IsMatchingType(address))
     {
-        return InetSocketAddress::ConvertFrom(address).GetPort();
+        port = InetSocketAddress::ConvertFrom(address).GetPort();
     }
-    NS_ABORT_MSG_UNLESS(Inet6SocketAddress::IsMatchingType(address),
-                        "The address of an application that is to receive a qubit is not an IP "
-                        "address with a port. Check the Remote attribute of the application "
-                        "that distributes the pair, and the Local attribute of the one that "
-                        "receives");
-    return Inet6SocketAddress::ConvertFrom(address).GetPort();
+    else
+    {
+        NS_ABORT_MSG_UNLESS(Inet6SocketAddress::IsMatchingType(address),
+                            "The address of an application that is to receive a qubit is not an IP "
+                            "address with a port. Check the Remote attribute of the application "
+                            "that distributes the pair, and the Local attribute of the one that "
+                            "receives");
+        port = Inet6SocketAddress::ConvertFrom(address).GetPort();
+    }
+    NS_ABORT_MSG_IF(port == 0,
+                    "Set Remote on the sender and Local on the receiver to the same nonzero "
+                    "service port for Bell pairs");
+    return port;
 }
 
 } // namespace

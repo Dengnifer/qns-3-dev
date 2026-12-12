@@ -10,6 +10,7 @@
 #include "quantum-phy-entity.h"
 
 #include "ns3/abort.h"
+#include "ns3/log.h"
 
 #include <algorithm>
 #include <array>
@@ -17,6 +18,8 @@
 
 namespace ns3
 {
+
+NS_LOG_COMPONENT_DEFINE("SteaneCode");
 
 NS_OBJECT_ENSURE_REGISTERED(SteaneCode);
 
@@ -84,12 +87,14 @@ ApplyCircuit(const QuantumNode& node, const std::vector<std::string>& block, boo
 void
 SteaneCode::Encode(const QuantumNode& node, const std::vector<std::string>& block) const
 {
+    NS_LOG_FUNCTION(this << node.GetOwner() << block);
     ApplyCircuit(node, block, false);
 }
 
 void
 SteaneCode::Decode(const QuantumNode& node, const std::vector<std::string>& block) const
 {
+    NS_LOG_FUNCTION(this << node.GetOwner() << block);
     ApplyCircuit(node, block, true);
 }
 

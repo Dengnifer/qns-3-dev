@@ -7,6 +7,8 @@
 #ifndef QUANTUM_NODE_H
 #define QUANTUM_NODE_H
 
+#include "quantum-basis.h"
+
 #include "ns3/address.h"
 #include "ns3/nstime.h"
 #include "ns3/object.h"
@@ -150,6 +152,19 @@ class QuantumNode : public Object
     bool HasQubit(const std::string& qubit) const;
 
     /**
+     * Prepare a new local qubit without applying a gate. The running protocol holds it.
+     * @param qubit Unique name of the new qubit.
+     * @param state Pure state vector of the qubit.
+     */
+    void PrepareQubit(const std::string& qubit, const QuantumTensorData& state);
+
+    /**
+     * Trace out local qubits without applying gates or drawing measurement outcomes.
+     * @param qubits Distinct qubits of this node, held by no other protocol.
+     */
+    void Discard(const std::vector<std::string>& qubits);
+
+    /**
      * Rotate two local qubits from the Bell basis to coherent Z and X flags.
      * Apply CNOT from first to second, then H on first. Both stay in memory.
      * @param first The Z flag.
@@ -290,7 +305,7 @@ class QuantumNode : public Object
     /// First UDP port handed out by GetServicePort(), the start of the dynamic range.
     static constexpr uint16_t FIRST_PORT{49152};
 
-    Ptr<QuantumPhyEntity> m_qphyent;                            //!< The quantum physical entity
+    Ptr<QuantumPhyEntity> m_phy;                                //!< The quantum physical entity
     std::string m_owner;                                        //!< Owner name
     Ptr<QuantumMemory> m_memory;                                //!< Qubits the node owns
     Address m_address;                                          //!< Address set by the user, if any

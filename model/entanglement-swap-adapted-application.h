@@ -27,8 +27,8 @@ namespace ns3
  *
  * The application runs on the last node of the chain. Entry i of the two
  * memories names the qubits of node i: the one entangled with node i - 1 and
- * the one entangled with node i + 1. The Bell pairs must exist when the
- * application starts. *
+ * the one entangled with node i + 1. The application waits for all pairs.
+ *
  * The application computes no result itself. When its Finished trace fires,
  * read what you need from QuantumPhyEntity, for example with
  * PeekDensityMatrix() or CalculateFidelity().
@@ -50,8 +50,9 @@ class EntanglementSwapAdaptedApplication : public QuantumApplication
 
     /**
      * Run the whole chain of swappings.
+     * @param qubits The two halves of each link, in path order.
      */
-    void EntanglementSwapping();
+    void EntanglementSwapping(const std::vector<std::string>& qubits);
 
     std::vector<std::string>
         m_qubitsFormer; //!< Per node, the qubit entangled with the previous node

@@ -12,7 +12,6 @@
 #include "ns3/quantum-phy-entity.h"
 #include "ns3/teleportation-destination-application.h"
 #include "ns3/teleportation-source-application.h"
-#include "ns3/uinteger.h"
 
 namespace ns3
 {
@@ -24,8 +23,6 @@ TeleportationSourceHelper::TeleportationSourceHelper(Ptr<QuantumPhyEntity> qphye
 {
     SetHome(srcOwner);
     SetPeer(dstOwner, MakeServiceName(QuantumService::TELEPORTATION, srcOwner, dstOwner));
-    // Payload size of the two-bit outcome message of the original implementation.
-    SetAttribute("PacketSize", UintegerValue(1024));
 }
 
 TeleportationDestinationHelper::TeleportationDestinationHelper(Ptr<QuantumPhyEntity> qphyent,

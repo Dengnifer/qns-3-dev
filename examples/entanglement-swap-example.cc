@@ -57,6 +57,7 @@ main(int argc, char* argv[])
     Time swapInterval = MilliSeconds(500);
     Time linkDelay = MicroSeconds(100);
 
+    Config::SetDefault("ns3::QuantumApplication::PacketSize", UintegerValue(1024));
     CommandLine cmd(__FILE__);
     cmd.AddValue("nNodes", "Number of nodes of the chain", nNodes);
     cmd.AddValue("fidelity", "Fidelity of each distributed Bell pair", fidelity);

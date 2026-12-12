@@ -58,11 +58,11 @@ class QuantumExactRoutines
      * CNOT from X to target, discard X, CZ from Z to target, discard Z.
      * The target receives the destination's X then Z gate noise.
      * @param destination Node whose corrections are simulated.
-     * @param flags Z and X flags to consume, in that order.
+     * @param bellFlags Z and X flags to consume, in that order.
      * @param target Qubit to correct and keep.
      */
     static void PauliCorrect(Ptr<QuantumNode> destination,
-                             const std::pair<std::string, std::string>& flags,
+                             const std::pair<std::string, std::string>& bellFlags,
                              const std::string& target);
 
     /**

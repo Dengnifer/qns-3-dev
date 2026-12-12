@@ -11,6 +11,7 @@
 
 #include "ns3/nstime.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -78,6 +79,7 @@ class DistillationNestedSourceApplication : public QuantumApplication
 
     std::vector<std::string> m_srcQubits; //!< Alice's qubits, one per pair
     std::vector<std::string> m_dstQubits; //!< Bob's qubits, one per pair
+    std::size_t m_nPairs{0};              //!< Number of pairs selected at startup
     Time m_interval;                      //!< Time between the steps of the protocol
     Time m_occupied;                      //!< Time until which the planned steps keep Alice busy
     uint32_t m_nRoundsDone{0};            //!< Number of finished rounds

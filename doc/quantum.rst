@@ -113,8 +113,17 @@ same name does not give it access to the first one's qubits. An application
 can call local routines only on its own node, even if the qubits are free
 and a node in another network has the same name. A simulation program can
 use any registered node via ``node->GetObject<QuantumNode>()``. This includes
-a ``Finished`` callback. When it returns, the application is again limited
-to its own node.
+a ``Free`` or ``Finished`` callback. When it returns, the application is again
+limited to its own node. This applies to startup, message handling and
+steps scheduled by the application. Direct low-level calls and arbitrary
+callbacks scheduled on ``Simulator`` are trusted simulation code.
+
+* ``PrepareQubit(name, state)`` creates a local qubit in a pure state.
+  A protocol holds the qubits it prepares. A script leaves them free.
+* ``Discard({first, second})`` removes the named qubits without a measurement.
+  All must be local and held by no other protocol. The simulator's
+  ``PartialTrace`` can discard across nodes and ignores holds. Neither
+  call accepts a qubit in flight.
 
 * ``BellRotate(first, second)`` applies CNOT from first to second, then H on
   first. The two qubits now hold the Z and X flags. ``BellMeasure`` also
@@ -253,9 +262,7 @@ have started. A script can also ask for a pair that is for no application, with
 The service listens to the trace source ``Rx`` of the quantum devices and
 marks its packets with a packet tag. A simulation can therefore send qubits of
 its own through the same devices with ``QuantumNetDevice::SendQubit``, and
-receive them with ``QuantumNetDevice::SetQubitReceiveCallback``. A qubit that
-is discarded while it crosses a channel does not arrive: no trace fires and
-no callback is called.
+receive them with ``QuantumNetDevice::SetQubitReceiveCallback``.
 
 Applications
 ~~~~~~~~~~~~
@@ -274,7 +281,29 @@ qubit, so a classical message may overtake the qubit it is about. The step
 runs in an event of the application's node, at the same time as and after the
 event that stored the qubit, and the condition is tested right before the
 step runs, so a qubit that a node creates and sends in one event is never
-counted as held. A step
+counted as held. Use the local form, for example::
+
+    ScheduleWhenOwned({qubit}, &MyApplication::Correct, this, qubit);
+
+Pass the selected names to the step. ns-3 copies event arguments
+(``src/core/model/make-event.h:133-157``). Select the names before the
+first preparation or distribution: a ``Store`` or ``EprSent`` callback
+can change an attribute before that call returns
+(``src/core/model/traced-callback.h:185-190``).
+
+At startup a teleportation sender selects the input and both halves of its
+pair. Each exact chain hop keeps its role and outgoing pair while it waits.
+A distillation sender selects both pairs before sending the first one.
+Nested distillation uses the initial lists to plan the rounds and decide
+when both sides finish. The exact version keeps the flag it prepared.
+Local exact swapping selects both lists before creating the first pair.
+A receiver that waits for a qubit after a message uses the name chosen
+when it began that wait.
+
+The explicit-owner overload remains for custom applications and exact
+waits on another node or the whole network. The event still runs on the
+application's node.
+
 A qubit that is in a memory is not always ready: Bob's qubit of a
 teleportation arrives before the outcomes that correct it. So a qubit of a
 node is in use by one protocol at a time, which holds it. An application
@@ -290,13 +319,23 @@ application. A protocol must report its end with
 ``QuantumApplication::NotifyFinished``, on every node. An operation of an
 owner on a qubit that another protocol holds stops the simulation, and a
 protocol that is stopped before it has finished leaves its qubits held.
-Nobody holds a qubit that a script creates or distributes itself. As in
-the
-applications of ns-3, the attribute ``Remote`` holds the address and port of
+Nobody holds a qubit that a script creates or distributes without a recipient.
+
+As in the applications of ns-3, the attribute ``Remote`` holds the address and port of
 the peer and the attribute ``Local`` the address and port on which the
 application receives. The attribute ``PeerOwner`` holds the owner name of the
-peer. The helpers set the three from the owner names they are given when they
-install an application, so the nodes need their IP addresses by then.
+peer. Helpers fill in missing values at installation. Give the nodes IP
+addresses by then for automatic resolution. To use a custom service, set
+matching socket addresses on the two ends. A peer named in a helper must
+agree with ``PeerOwner``. Set ``Local`` before initialization: the Bell pair
+service registers the receiving port then, before the UDP socket opens.
+
+For a Bell pair addressed to an application, use the same nonzero port
+in the sender's ``Remote`` and the receiver's ``Local``, for IPv4 or IPv6.
+UDP chooses a port when given zero, but the Bell pair service uses zero
+internally for a qubit sent without a recipient. Leave ``Local`` unset for
+a sender that needs only an automatic UDP port. To distribute a pair
+without naming an application, a script calls ``DistributeEprProtocol::DistributeEpr``.
 
 .. list-table::
    :header-rows: 1
@@ -485,6 +524,15 @@ Attributes
   ``CoherenceTime``, ``GateDuration``. ``DepolarizingErrorModel``:
   ``Fidelity``. ``BitFlipErrorModel``: ``ErrorRate``.
 * ``QuantumApplication``: ``Local``, ``Remote``, ``PeerOwner``, ``PacketSize``.
+  The last sets a minimum UDP payload in bytes, including the protocol
+  header. Zero (the default) adds no padding. To retain the old timing
+  of the teleportation and swapping source helpers, call
+  ``source.SetAttribute("PacketSize", UintegerValue(1024));`` before installation.
+  The handwritten sampled examples set that default before parsing arguments
+  as in ns-3.49 ``examples/routing/simple-global-routing.cc:51-62``.
+  Try ``--ns3::QuantumApplication::PacketSize=100``. A QNSL experiment
+  sets its own source size explicitly, which takes precedence over a default
+  (see ``src/core/model/object-base.cc:106-155``).
 * The applications add the names of their qubits and their timing, for example
   ``LocalOperationDelay`` and ``StepInterval``.
 
@@ -497,7 +545,13 @@ Traces
   arrived at it.
 * ``DistributeEprProtocol``: ``EprSent`` and ``EprReceived``, a qubit of a Bell
   pair leaves the node or arrives at it.
-* ``QuantumPhyEntity``: ``Measure``, a qubit is measured.
+* ``QuantumPhyEntity``: ``Measure``, a qubit is measured; ``Store``, a qubit
+  enters memory; ``Free``, a protocol releases a qubit.
+
+At completion all holds end before the first ``Free``, then ``Finished`` fires.
+Callbacks run synchronously (ns-3.49 ``src/core/model/traced-callback.h:185-190``).
+The owner and name describe the release, even if an earlier callback has
+already discarded that qubit.
 
 The applications run protocols and do not decide what to measure. A script
 connects to ``Finished`` and reads what it wants from ``QuantumPhyEntity`` at
@@ -559,12 +613,15 @@ not taken from an earlier run.
      - Memory noise and gate noise
    * - A qubit arrives after the delay of the channel and has the noise of the
        channel for the time of flight; on the way it is in no memory and
-       nobody can act on it; a discarded qubit does not arrive; an event that
+       nobody can act on it; an event that
        waits for qubits runs when the last one has arrived
      - Quantum channel and quantum net device
    * - For qubits in the computational basis, a channel with
        ``BitFlipErrorModel`` is a binary symmetric channel
      - Quantum channel and quantum net device
+   * - A protocol holds a newly prepared qubit. Two sinks see the same
+       releases before completion, even if one discards both qubits.
+     - Release a pair before Free and Finished callbacks
    * - A delivered Bell pair gives the Z and X bits in order. A bit flip
        after H affects only the noisy rotation. Each identity adds its noise.
      - Local Bell flags and identity correction noise

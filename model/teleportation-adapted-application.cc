@@ -81,55 +81,52 @@ void
 TeleportationAdaptedApplication::DoStartApplication()
 {
     NS_LOG_FUNCTION(this);
+    const Hop hop{m_qubits, m_qubit, GetPeerOwner()};
     if (m_input)
     {
-        GetQuantumPhyEntity()->GenerateQubitsPure(GetOwner(),
-                                                  m_input->GetStateVector(),
-                                                  {m_qubits.first});
+        GetQuantumNode()->PrepareQubit(hop.flags.first, m_input->GetStateVector());
     }
-    GetEprProtocol()->DistributeEpr(GetPeerOwner(), {m_qubits.second, m_qubit});
+    GetEprProtocol()->DistributeEpr(hop.peer, {hop.flags.second, hop.target});
     // This application acts for Bob too, so Bob's node has no application
     // that the qubit could be sent to. It holds the qubit there itself: until
     // it has corrected it, the qubit is not ready for another protocol of
     // Bob's node.
-    Hold({m_qubit});
-    Schedule(m_delay, &TeleportationAdaptedApplication::WaitForQubits, this);
+    Hold({hop.target});
+    Schedule(m_delay, &TeleportationAdaptedApplication::WaitForQubits, this, hop);
 }
 
 void
-TeleportationAdaptedApplication::WaitForQubits()
+TeleportationAdaptedApplication::WaitForQubits(const Hop& hop)
 {
-    NS_LOG_FUNCTION(this);
+    NS_LOG_FUNCTION(this << hop.flags.first << hop.flags.second);
     // The qubit to teleport may be the result of another protocol, which
     // holds it until it has finished with it.
-    ScheduleWhenOwned(GetOwner(),
-                      {m_qubits.first, m_qubits.second},
+    ScheduleWhenOwned({hop.flags.first, hop.flags.second},
                       &TeleportationAdaptedApplication::Rotate,
-                      this);
+                      this,
+                      hop);
 }
 
 void
-TeleportationAdaptedApplication::Rotate()
+TeleportationAdaptedApplication::Rotate(const Hop& hop)
 {
-    NS_LOG_FUNCTION(this);
-    GetQuantumNode()->BellRotate(m_qubits.first, m_qubits.second);
+    NS_LOG_FUNCTION(this << hop.flags.first << hop.flags.second);
+    GetQuantumNode()->BellRotate(hop.flags.first, hop.flags.second);
     // The corrections need Bob's half of the pair, which may still be on its way.
-    ScheduleWhenOwned(GetPeerOwner(), {m_qubit}, &TeleportationAdaptedApplication::Correct, this);
+    ScheduleWhenOwned(hop.peer, {hop.target}, &TeleportationAdaptedApplication::Correct, this, hop);
 }
 
 void
-TeleportationAdaptedApplication::Correct()
+TeleportationAdaptedApplication::Correct(const Hop& hop)
 {
-    NS_LOG_FUNCTION(this);
-    Ptr<QuantumPhyEntity> qphyent = GetQuantumPhyEntity();
-    const std::string dstOwner = GetPeerOwner();
+    NS_LOG_FUNCTION(this << hop.peer << hop.target);
+    Ptr<QuantumPhyEntity> phy = GetQuantumPhyEntity();
+    QuantumExactRoutines::PauliCorrect(phy->GetQuantumNode(hop.peer), hop.flags, hop.target);
 
-    QuantumExactRoutines::PauliCorrect(qphyent->GetQuantumNode(dstOwner), m_qubits, m_qubit);
-
-    if (m_lastOwner == dstOwner)
+    if (m_lastOwner == hop.peer)
     {
         // Simplify the state so that reading the result is cheap.
-        qphyent->Compact();
+        phy->Compact();
     }
     NotifyFinished();
 }

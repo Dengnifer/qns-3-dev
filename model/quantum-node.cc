@@ -68,7 +68,7 @@ QuantumNode::GetTypeId()
 }
 
 QuantumNode::QuantumNode(Ptr<QuantumPhyEntity> qphyent, const std::string& owner)
-    : m_qphyent(qphyent),
+    : m_phy(qphyent),
       m_owner(owner),
       m_memory(CreateObject<QuantumMemory>())
 {
@@ -81,7 +81,7 @@ void
 QuantumNode::DoDispose()
 {
     NS_LOG_FUNCTION(this);
-    m_qphyent = nullptr;
+    m_phy = nullptr;
     m_memory = nullptr;
     m_code = nullptr;
     m_memoryModel = nullptr;
@@ -105,7 +105,7 @@ QuantumNode::GetNode() const
 Ptr<QuantumPhyEntity>
 QuantumNode::GetQuantumPhyEntity() const
 {
-    return m_qphyent;
+    return m_phy;
 }
 
 Ptr<const QuantumMemory>
@@ -203,54 +203,79 @@ QuantumNode::HasQubit(const std::string& qubit) const
 }
 
 void
+QuantumNode::PrepareQubit(const std::string& qubit, const QuantumTensorData& state)
+{
+    NS_LOG_FUNCTION(this << qubit);
+    m_phy->RequireLocalNode(this);
+    m_phy->GenerateQubitsPure(m_owner, state, {qubit});
+}
+
+void
+QuantumNode::Discard(const std::vector<std::string>& qubits)
+{
+    NS_LOG_FUNCTION(this << qubits);
+    m_phy->RequireLocalNode(this);
+    NS_ABORT_MSG_UNLESS(m_phy->IsOwner(m_owner, qubits),
+                        m_owner << " cannot discard a qubit it does not own; "
+                                   "wait for local qubits with ScheduleWhenOwned()");
+    m_phy->RequireFree(m_owner, qubits);
+    m_phy->DoPartialTrace(qubits);
+}
+
+void
 QuantumNode::BellRotate(const std::string& first, const std::string& second, BellRotation rotation)
 {
-    m_qphyent->RequireLocalNode(this);
+    NS_LOG_FUNCTION(this << first << second << static_cast<int>(rotation));
+    m_phy->RequireLocalNode(this);
     const bool gateNoise = rotation == BellRotation::NODE_GATE_NOISE;
-    m_qphyent->DoApplyGate(m_owner, QuantumGate::CNOT, {}, {second, first}, gateNoise);
-    m_qphyent->DoApplyGate(m_owner, QuantumGate::HADAMARD, {}, {first}, gateNoise);
+    m_phy->DoApplyGate(m_owner, QuantumGate::CNOT, {}, {second, first}, gateNoise);
+    m_phy->DoApplyGate(m_owner, QuantumGate::HADAMARD, {}, {first}, gateNoise);
 }
 
 BellOutcome
 QuantumNode::BellMeasure(const std::string& first, const std::string& second, BellRotation rotation)
 {
+    NS_LOG_FUNCTION(this << first << second << static_cast<int>(rotation));
     BellRotate(first, second, rotation);
-    return {m_qphyent->Measure(m_owner, first).outcome == 1,
-            m_qphyent->Measure(m_owner, second).outcome == 1};
+    return {m_phy->Measure(m_owner, first).outcome == 1,
+            m_phy->Measure(m_owner, second).outcome == 1};
 }
 
 void
 QuantumNode::PauliCorrect(const std::string& target, BellOutcome outcome)
 {
-    m_qphyent->RequireLocalNode(this);
-    m_qphyent->ApplyGate(m_owner,
-                         outcome.x ? QuantumGate::PAULI_X : QuantumGate::IDENTITY,
-                         {},
-                         {target});
-    m_qphyent->ApplyGate(m_owner,
-                         outcome.z ? QuantumGate::PAULI_Z : QuantumGate::IDENTITY,
-                         {},
-                         {target});
+    NS_LOG_FUNCTION(this << target << outcome.z << outcome.x);
+    m_phy->RequireLocalNode(this);
+    m_phy->ApplyGate(m_owner,
+                     outcome.x ? QuantumGate::PAULI_X : QuantumGate::IDENTITY,
+                     {},
+                     {target});
+    m_phy->ApplyGate(m_owner,
+                     outcome.z ? QuantumGate::PAULI_Z : QuantumGate::IDENTITY,
+                     {},
+                     {target});
 }
 
 void
 QuantumNode::DistillToFlag(const std::string& goal, const std::string& second)
 {
-    m_qphyent->RequireLocalNode(this);
-    m_qphyent->ApplyGate(m_owner, QuantumGate::CNOT, {}, {second, goal});
+    NS_LOG_FUNCTION(this << goal << second);
+    m_phy->RequireLocalNode(this);
+    m_phy->ApplyGate(m_owner, QuantumGate::CNOT, {}, {second, goal});
 }
 
 bool
 QuantumNode::DistillStep(const std::string& goal, const std::string& second)
 {
+    NS_LOG_FUNCTION(this << goal << second);
     DistillToFlag(goal, second);
-    return m_qphyent->Measure(m_owner, second).outcome == 1;
+    return m_phy->Measure(m_owner, second).outcome == 1;
 }
 
 Ptr<QuantumErrorCorrectingCode>
 QuantumNode::GetCode()
 {
-    m_qphyent->RequireLocalNode(this);
+    m_phy->RequireLocalNode(this);
     if (!m_code || m_code->GetInstanceTypeId() != m_codeType)
     {
         NS_ABORT_MSG_UNLESS(m_codeType != TypeId() &&
@@ -268,12 +293,14 @@ QuantumNode::GetCode()
 void
 QuantumNode::Encode(const std::vector<std::string>& block)
 {
+    NS_LOG_FUNCTION(this << block);
     GetCode()->Encode(*this, block);
 }
 
 void
 QuantumNode::Decode(const std::vector<std::string>& block)
 {
+    NS_LOG_FUNCTION(this << block);
     GetCode()->Decode(*this, block);
 }
 

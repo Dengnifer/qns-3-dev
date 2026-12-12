@@ -3,6 +3,46 @@
 This file lists the changes that users of the quantum module need to know
 about, most recent first.
 
+## Local application steps and settings
+
+- `TeleportationSourceHelper` and `EntanglementSwapSourceHelper` used to
+  override `PacketSize` with 1024. The default is now the application's
+  normal zero (header only), or the default you set. Shorter messages can
+  change timing and memory noise. To keep the old timing, set
+  `source.SetAttribute("PacketSize", UintegerValue(1024));` before installing
+  each source. The two handwritten examples set 1024 before command-line
+  parsing; try `--ns3::QuantumApplication::PacketSize=100`. QNSL's
+  `packet_size` still sets the source size explicitly.
+- Helpers now keep explicit `Local` and `Remote` socket addresses. For
+  Bell pairs sent to an application, use the same nonzero service port
+  in the sender's `Remote` and the receiver's `Local`. Port zero used to
+  leave the arriving half unclaimed. Leave `Local` unset on a sender
+  that needs only an automatic UDP port. A `PeerOwner` that
+  contradicts the helper is refused: give the intended peer to its
+  constructor. Set `Local` before initialization, when the Bell pair service
+  registers the port.
+- Changing a qubit setting used to redirect work already in progress.
+  Senders now keep the names selected before preparing or sending a pair,
+  even when a `Store` or `EprSent` callback changes the settings. An exact
+  chain hop keeps its role and outgoing pair. Nested distillation keeps
+  the original round count and, in the exact version, the prepared flag.
+- A protocol releases all holds before the first `Free` notification.
+  Both `Free` and `Finished` callbacks run as the script. A callback can
+  discard released qubits or create new ones without giving the finished
+  application a hold on them.
+
+In a protocol application, given `auto node = GetQuantumNode();`:
+
+| Before | Now |
+| --- | --- |
+| `GetQuantumPhyEntity()->GenerateQubitsPure(GetOwner(), state, {name})` | `node->PrepareQubit(name, state)` |
+| `ScheduleWhenOwned(GetOwner(), {name}, ...)` | `ScheduleWhenOwned({name}, ...)` |
+| `GetQuantumPhyEntity()->PartialTrace({left, right})` | `node->Discard({left, right})` checks local ownership and holds |
+| `QuantumPhyEntity::SetActor` | Removed. Run protocol steps through `QuantumApplication`; it sets and restores the caller. |
+
+The explicit-owner wait remains available for exact and existing custom
+applications. Scripts can still call `QuantumPhyEntity::PartialTrace` directly.
+
 ## Sampled swapping from QNL and QNSL
 
 Previously, to change the repeater or give each link its own delay, you
@@ -254,7 +294,7 @@ Setting up a network:
 | `QuantumNetStackHelper::Install(nodes)` installs a pair of EPR applications for every ordered pair of nodes | `Install(nodes, owners)` gives every node one `DistributeEprProtocol`; any node can then send a pair to any other |
 | `QuantumNode::AllocPort()`, `GetNextPort()` | Removed. `QuantumNode::GetServicePort(name)` gives a service one fixed port |
 | The helpers guessed the port of the peer (`GetNextPort()`) | The helper sets `Remote` and `Local`, socket addresses as in `SourceApplication` and `SinkApplication` of ns-3, when it installs the application. The nodes need their IP addresses before `Install()` |
-| Bell pair applications on ports from the counter | `DistributeEprProtocol` sends the qubit through the quantum device of the node and uses no port |
+| Bell pair applications on ports from the counter | `DistributeEprProtocol` sends the qubit through the quantum device. The receiving service port identifies the application, if any |
 | `CreateObject<QuantumChannel>(srcOwner, dstOwner)`, a pair of owner names | `QuantumChannelHelper::Install(a, b)` creates a `QuantumChannel`, which is an ns-3 `Channel`, and a `QuantumNetDevice` on each of the two nodes. `SetChannelAttribute` sets `Delay` and `ErrorModel` |
 
 Noise:
@@ -305,7 +345,7 @@ Applications and helpers:
 | Before | Now |
 | --- | --- |
 | Every application derives from `Application` | Every application derives from `QuantumApplication`, which provides `SendMessage` and `HandleMessage` |
-| Attributes `PeerAddress`, `PeerPort`, `Port`, `DataSize`, `Pnode` | Attributes `Remote`, `Local`, `PeerOwner`, `PacketSize`; the helpers set them |
+| Attributes `PeerAddress`, `PeerPort`, `Port`, `DataSize`, `Pnode` | Attributes `Remote`, `Local`, `PeerOwner`, `PacketSize`; helpers resolve missing endpoints |
 | Attribute `QChannel` of the applications; helpers constructed from a channel | Attribute `PeerOwner`, the owner name of the other node; helpers take owner names: `TeleportationSourceHelper(qphyent, "Alice", "Bob")` |
 | `DistributeEPRSrcProtocol` and `DistributeEPRDstProtocol`, two applications per ordered pair of nodes, and their helpers | `DistributeEprProtocol`, one object aggregated to each node; no helper is needed |
 | `qphyent->GetConn2Apps(conn, APP_DIST_EPR).first->GetObject<DistributeEPRSrcProtocol>()->GenerateAndDistributeEPR(epr)` | `node->GetObject<DistributeEprProtocol>()->DistributeEpr(dstOwner, epr)`; inside an application, `GetEprProtocol()` |
@@ -313,7 +353,7 @@ Applications and helpers:
 | The arrival of a qubit could not be observed | Trace sources `EprSent` and `EprReceived` of `DistributeEprProtocol` |
 | `DistillApp` with attribute `Checker` | `DistillationSourceApplication` (Alice) and `DistillationDestinationApplication` (Bob), `DistillationSourceHelper`, `DistillationDestinationHelper` |
 | `DistillNestedApp` with attribute `Checker` | `DistillationNestedSourceApplication`, `DistillationNestedDestinationApplication`, `DistillationNestedSourceHelper`, `DistillationNestedDestinationHelper` |
-| `DistillNestedAdaptApp` with attribute `Checker`; `GetWin()` measures | One role, on Alice's node. When it has finished, `PostSelect(owner, flag, 1)` returns the success probability |
+| `DistillNestedAdaptApp` with attribute `Checker`; `GetWin()` measures | Install both roles. When Alice finishes, `PostSelect(owner, flag, 1)` returns the success probability |
 | Fixed delays of 0.1 s, 5 ms and 2.1 s in the applications | Attributes `LocalOperationDelay` and `StepInterval` for the steps a node does on its own. A step that needs a qubit from another node is scheduled with `ScheduleWhenOwned` and runs when the qubit has arrived |
 | Fidelity 0.95 fixed in `EntSwapAdaptLocalApp` | Attribute `EprFidelity` |
 | Results appear in the log only | Every application fires the trace source `Finished`; the script connects to it and reads what it wants from `QuantumPhyEntity`. Trace source `Measure` of `QuantumPhyEntity` |
@@ -348,7 +388,7 @@ Smaller changes of the interface:
 | A noise model implements `GetOperation` and `GetDescription` | It also implements `IsTimeAdditive` |
 | `PartialTrace` of any qubit | The qubit must be in a memory, not on a quantum channel |
 | `DistillationSourceApplication::IsDone()`, `DistillationDestinationApplication::IsDone()` | `QuantumApplication::IsFinished()`, for every application |
-| A script started a protocol that uses the result of another one at a fixed time | A qubit of a node is in use by one protocol, which holds it until it finishes (`QuantumPhyEntity::HoldQubits`, `FreeAllQubits`, `IsFree`, `SetActor`; `QuantumApplication::Hold` for the rare case in which this does not happen by itself). `ScheduleWhenOwned` waits for a qubit that is there and free, and takes it. Acting as an owner on a qubit that another protocol holds stops the simulation |
+| A script started a protocol that uses the result of another one at a fixed time | A qubit of a node is in use by one protocol, which holds it until it finishes (`QuantumPhyEntity::HoldQubits`, `FreeAllQubits`, `IsFree`; `QuantumApplication::Hold` for the rare case in which this does not happen by itself). `ScheduleWhenOwned` waits for a qubit that is there and free, and takes it. Acting as an owner on a qubit that another protocol holds stops the simulation |
 | An application asked for a pair with `GetEprProtocol()->DistributeEpr(peer, epr)`, and the second qubit arrived for the node | `QuantumApplication::DistributeEpr(epr)` sends it to the peer application, which holds it from its arrival (`DistributeEprProtocol::DistributeEprTo(dstOwner, epr, to)`, `Bind`). The application must be installed on the node when the qubit arrives. `DistributeEprProtocol::DistributeEpr` stays for a script: nobody holds its qubits |
 | A script acted as an owner on a qubit while a protocol worked on it | Wait for the `Finished` trace source of the protocol, or read as `QuantumPhyEntity::SIMULATOR_OWNER` |
 | `DistillationNestedAdaptedHelper(qphyent, "Alice", "Bob")` installed the whole protocol | It installs Alice's application; `DistillationNestedAdaptedHelper(qphyent, "Bob")` installs Bob's. New attribute `StepInterval` |
@@ -538,7 +578,7 @@ the names of the log components.
   destination starts after its qubit has arrived; a qubit that an
   application holds before it knows its name; two applications that wait for
   the same qubit.
-- Eight mistakes of a script and the messages they stop with are tested by
+- Mistakes of a script and the messages they stop with are tested by
   running `quantum-refusal-example`, as ns-3 tests its own fatal errors. They
   are a suite of their own, `quantum-refusal`, which is built when the
   examples are.

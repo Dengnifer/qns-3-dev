@@ -406,8 +406,8 @@ An application has the attribute `PeerOwner`, the owner name of the node it
 works with. It asks the Bell pair service for a pair with that node, and the
 node finds the device that leads there (`QuantumNode::GetDeviceTo`). A step
 that needs a qubit from elsewhere is scheduled with
-`QuantumApplication::ScheduleWhenOwned(owner, qubits, ...)` and runs when the
-owner holds the qubits.
+`QuantumApplication::ScheduleWhenOwned(qubits, ...)` and runs when the
+node holds the qubits. Exact calculations can specify another owner.
 
 - Why: an ns-3 application names a peer, not a channel; the layers below find
   the way. Before, every application had a `QuantumChannel` attribute and
@@ -633,6 +633,32 @@ measurement, and the message with the outcomes.
 | Next hop of a chain of teleportations | the corrected qubit of the hop before it | `ScheduleWhenOwned`: the node has the qubit and the protocol that corrects it has finished (decision 44) |
 | Reading a result | the end of the protocol | the `Finished` trace source |
 
+The names a step waits for identify its inputs, even if a script later
+changes an attribute. In particular:
+
+- A teleportation sender selects the input and both halves at startup,
+  before preparing the input or sending half a pair. After the local delay
+  the sender needs that input (possibly freed by the previous hop) and
+  the retained half. The receiver needs the message and the delivered
+  half. Exact teleportation keeps the sender's
+  two flags until the peer's half arrives. Each exact chain application
+  selects its role and outgoing pair at startup. The first node waits for
+  its input. Later nodes need the previous flags named in the message and
+  the delivered half before forwarding the state or correcting it.
+- Both sampled repeaters need the free halves from the previous and next
+  links. They measure, discard, send Z then X and finish. The destination
+  needs all reports and its reserved half. Exact swapping waits for every
+  link at once; the local variant selects both lists before creating the
+  first pair and has no outside dependency.
+- In distillation Alice selects both pairs before distributing the first.
+  Her measurement needs the two halves retained from those pairs. Bob
+  needs Alice's report and the two corresponding halves before he replies.
+  Nested rounds use the surviving halves of earlier rounds in order. The
+  initial lists determine the sender and the number of pairs. For n pairs
+  Bob finishes on the round covering all n, and Alice after n - 1 replies.
+  The exact version also needs the two flags and the same success qubit
+  that Alice prepared at startup.
+
 - A fixed time starts a step only where the step depends on nothing outside
   the node: `LocalOperationDelay`, `StepInterval`.
 - Before: `teleportation-chain-example` started hop i at i times
@@ -689,7 +715,7 @@ the event in which it enters the memory:
 
 | How the qubit reaches the protocol | Who makes the protocol its holder |
 | --- | --- |
-| The protocol creates it | The entity, for the protocol that is acting (`QuantumPhyEntity::SetActor`) |
+| The protocol creates it | The entity, for the protocol running the current step |
 | It is sent to the protocol: `QuantumApplication::DistributeEpr` sends the second qubit of a pair to the peer application | The Bell pair service of the node at which it arrives (`DistributeEprProtocol::DistributeEprTo`, `Bind`) |
 | A waiting step of the protocol takes a free qubit | `QuantumApplication::ScheduleWhenOwned`, when the step runs |
 
@@ -746,9 +772,8 @@ of this.
   when they have sent their outcomes. For Bob's side of the nested
   distillations, Alice's announcement of a round carries one more bit, "this
   is the last round".
-- The sinks of the `Finished` trace source are code of the simulation
-  script, so no protocol is acting while they run: a qubit that a script
-  creates there belongs to nobody.
+- The `Free` and `Finished` sinks run as the simulation script. A qubit
+  created there belongs to its node and no protocol holds it (decision 49).
 - A hold names the qubit and the protocol, not the node: a qubit is at one
   node at a time.
 - Nobody holds a qubit that a script creates or distributes itself
@@ -894,7 +919,77 @@ the bytes as well as running both implementations.
 - Rejected: generating in the source tree during a build or rewriting
   CMake lists on every compilation. An ordinary build should not edit a
   checkout. The price is an explicit compile command after a source edit.
-  See [the compiler guide](qnl.md).
+  This also applies to a change in the generator or its templates. Both
+  repeaters pass the selected names to the step and call the node's
+  `BellMeasure` and `Discard`. The experiment sets the explicit QNSL
+  `packet_size`. See [the compiler guide](qnl.md).
+
+## Application interface
+
+### 49. A local step uses its own node; completion returns control to the script
+
+A single call can use `GetQuantumNode()->` (compare ns-3.49
+`src/internet/model/ipv4-l3-protocol.cc:1140`). For several calls in a step
+keep a local `Ptr<QuantumNode>` (decision 45). The application keeps `m_phy`
+while it listens for arrivals and releases, then disconnects and clears
+it like `src/wifi/model/frame-exchange-manager.cc:175-210`. A second cache
+of the node would add a lifetime to manage without changing the interface.
+
+- A local wait uses the application's own owner. Keep the explicit form
+  for existing applications and exact waits across nodes. A step takes
+  the names selected for the wait: reading an attribute again could act
+  on a different, free qubit. Copy the inputs before even the first
+  preparation or distribution (decision 41). A `Store` or `EprSent` sink
+  can change them before the call returns. ns-3.49 binds copies of the
+  arguments to the event (`src/core/model/make-event.h:133-157`).
+  Keep the initial count and role for replies that arrive in later
+  events. Locking all attributes would also freeze unrelated settings
+  such as message size.
+- `PrepareQubit` and `Discard` check the calling node. A local discard
+  checks ownership and holds before using the same removal code as
+  `PartialTrace`. Giving a repeater the simulator's unrestricted discard
+  would let it remove a neighbor's qubit. Scripts and exact calculations
+  still have the low-level interface. Only the step's scope guard sets
+  the actor. Arbitrary callbacks scheduled directly on `Simulator` are
+  not application steps.
+- Clear both caller identities before releasing holds, then restore them
+  after `Finished`. Otherwise the finished protocol holds qubits created
+  by a `Free` sink. Copy owner and name while removing each hold and
+  notify in that order after all releases. A sink runs synchronously
+  (`src/core/model/traced-callback.h:185-190`); it may discard this qubit
+  and the next one. Keeping references or looking up the next owner after
+  that call is unsafe. No extra event is needed.
+
+### 50. Resolve missing endpoints on the application and leave padding to the experiment
+
+Create each application from the helper's factory, complete its missing
+addresses and peer, then add it to the node (decision 8). In ns-3.49,
+`src/network/helper/application-helper.cc:41-44,72-77` uses the factory
+for explicit values. Writing resolutions back there replaces a user's
+setting (`src/core/model/attribute-construction-list.cc:29-50`) and shares
+a node's address with later installations. Refuse a conflicting peer:
+service names can contain both owners, and UDP must reach the application
+that receives the qubit. Do not change Local after initialization: the
+Bell pair service binds then, even if UDP starts later. See the setter
+guard in `src/wifi/model/eht/emlsr-manager.cc:277-281`.
+
+For an addressed pair, `Remote` on the sender and `Local` on the receiver
+must specify the same nonzero service port. An IPv4 or IPv6 socket address
+constructed from just an IP address has port zero. UDP then chooses a port
+at bind time (ns-3.49 `src/internet/model/udp-socket-impl.cc:273-284,306-317`).
+The Bell pair service uses zero to mean "no recipient" (decision 44).
+Reject zero where `Bind` and `DistributeEprTo` read the port. Guessing the
+UDP port or looking up the peer application would break decision 8.
+A sender can still omit `Local`; a script can still use `DistributeEpr`
+to send to a node alone.
+
+The two handwritten examples set the historical 1024-byte default before
+parsing arguments (`examples/routing/simple-global-routing.cc:51-62`).
+Keep zero as the application default. A helper value beats even a command
+line default (`src/core/model/object-base.cc:106-155`), so a hidden 1024
+in the helper prevented experiments with other packet sizes. Compare
+`src/applications/helper/udp-client-server-helper.cc:35-49` and the size
+attribute in `src/applications/model/udp-client.cc:72-77`.
 
 ## Open questions
 

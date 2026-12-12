@@ -69,11 +69,11 @@ void
 DistillationNestedSourceApplication::DoStartApplication()
 {
     NS_LOG_FUNCTION(this);
-    NS_ABORT_MSG_UNLESS(m_srcQubits.size() == m_dstQubits.size(),
+    m_nPairs = m_srcQubits.size();
+    NS_ABORT_MSG_UNLESS(m_nPairs == m_dstQubits.size(),
                         "SrcQubits and DstQubits must name the two qubits of the same pairs");
-    const std::size_t nPairs = m_srcQubits.size();
-    NS_ABORT_MSG_IF(nPairs < 2 || (nPairs & (nPairs - 1)) != 0,
-                    "Nested distillation needs a power of two of pairs, got " << nPairs);
+    NS_ABORT_MSG_IF(m_nPairs < 2 || (m_nPairs & (m_nPairs - 1)) != 0,
+                    "Nested distillation needs a power of two of pairs, got " << m_nPairs);
     Distillate(m_srcQubits, m_dstQubits);
 }
 
@@ -115,7 +115,7 @@ DistillationNestedSourceApplication::DistillateOnce(const std::vector<std::strin
     const std::size_t half = srcQubits.size() / 2;
     const bool outcome = GetQuantumNode()->DistillStep(srcQubits[0], srcQubits[half]);
     // The round over all the pairs is the last one: Bob's protocol ends with it.
-    const bool last = srcQubits.size() == m_srcQubits.size();
+    const bool last = srcQubits.size() == m_nPairs;
     SendMessage(QuantumProtocolHeader({outcome, last}, {dstQubits[0], dstQubits[half]}));
 }
 
@@ -129,7 +129,7 @@ DistillationNestedSourceApplication::HandleMessage(const QuantumProtocolHeader& 
     ++m_nRoundsDone;
     m_win = m_win && message.GetBits()[0];
     // Distilling n pairs into one takes n - 1 rounds.
-    if (m_nRoundsDone + 1 == m_srcQubits.size())
+    if (m_nRoundsDone + 1 == m_nPairs)
     {
         NotifyFinished();
     }

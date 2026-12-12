@@ -67,7 +67,10 @@ void
 TeleportationChainAdaptedApplication::DoStartApplication()
 {
     NS_LOG_FUNCTION(this);
-    if (!m_input)
+    m_first = m_input != nullptr;
+    m_qubits.second = m_epr.first;
+    m_qubit = m_epr.second;
+    if (!m_first)
     {
         return;
     }
@@ -75,16 +78,11 @@ TeleportationChainAdaptedApplication::DoStartApplication()
     m_qubits.first = m_input->GetName();
     if (!m_input->GetStateVector().empty())
     {
-        GetQuantumPhyEntity()->GenerateQubitsPure(GetOwner(),
-                                                  m_input->GetStateVector(),
-                                                  {m_qubits.first});
+        GetQuantumNode()->PrepareQubit(m_qubits.first, m_input->GetStateVector());
     }
     // The qubit to teleport may also be one that the script made or that
     // another protocol of the node frees; the application takes it first.
-    ScheduleWhenOwned(GetOwner(),
-                      {m_qubits.first},
-                      &TeleportationChainAdaptedApplication::Teleport,
-                      this);
+    ScheduleWhenOwned({m_qubits.first}, &TeleportationChainAdaptedApplication::Teleport, this);
 }
 
 void
@@ -94,9 +92,7 @@ TeleportationChainAdaptedApplication::Teleport()
     NS_ABORT_MSG_IF(GetPeerOwner().empty(),
                     "A node that teleports onward needs a PeerOwner attribute; only the last "
                     "node of a teleportation chain has none");
-    m_qubits.second = m_epr.first;
-    m_qubit = m_epr.second;
-    DistributeEpr(m_epr);
+    DistributeEpr({m_qubits.second, m_qubit});
     Schedule(m_delay, &TeleportationChainAdaptedApplication::RotateAndSend, this);
 }
 
@@ -105,7 +101,7 @@ TeleportationChainAdaptedApplication::RotateAndSend()
 {
     NS_LOG_FUNCTION(this);
     GetQuantumNode()->BellRotate(m_qubits.first, m_qubits.second);
-    if (!m_input)
+    if (!m_first)
     {
         QuantumExactRoutines::FoldBellFlags(GetQuantumPhyEntity(), m_qubitsPred, m_qubits);
     }
@@ -127,17 +123,14 @@ TeleportationChainAdaptedApplication::HandleMessage(const QuantumProtocolHeader&
     m_qubitsPred = {fields[0], fields[1]};
     m_qubits.first = fields[2];
     // The names may overtake the qubit; the node goes on when it holds it.
-    ScheduleWhenOwned(GetOwner(),
-                      {m_qubits.first},
-                      &TeleportationChainAdaptedApplication::Proceed,
-                      this);
+    ScheduleWhenOwned({m_qubits.first}, &TeleportationChainAdaptedApplication::Proceed, this);
 }
 
 void
 TeleportationChainAdaptedApplication::Proceed()
 {
     NS_LOG_FUNCTION(this);
-    if (!m_epr.first.empty() || !m_epr.second.empty())
+    if (!m_qubits.second.empty() || !m_qubit.empty())
     {
         Teleport();
         return;

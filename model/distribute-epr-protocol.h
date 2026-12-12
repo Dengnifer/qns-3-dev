@@ -95,7 +95,7 @@ class DistributeEprProtocol : public Object
      * @param dstOwner Owner name of the node that receives the second qubit.
      * @param epr Unique names of the two qubits; the first stays on this node.
      * @param to Socket address on which the application receives its
-     *           messages: its Local attribute.
+     *           messages: its Local attribute, with a nonzero service port.
      */
     void DistributeEprTo(const std::string& dstOwner,
                          const std::pair<std::string, std::string>& epr,
@@ -106,7 +106,7 @@ class DistributeEprProtocol : public Object
      * sent to its address. QuantumApplication calls this when ns-3
      * initializes it, so that it gets its qubits whether or not it has started.
      *
-     * @param local Socket address on which the application receives.
+     * @param local Receiving socket address with a nonzero service port.
      * @param application The application. The pointer only identifies it and
      *                    is never followed.
      */

@@ -9,7 +9,6 @@
 #include "qnl-repeater-application.h"
 
 #include "quantum-node.h"
-#include "quantum-phy-entity.h"
 
 #include "ns3/log.h"
 #include "ns3/pair.h"
@@ -43,20 +42,21 @@ void
 QnlRepeaterApplication::DoStartApplication()
 {
     NS_LOG_FUNCTION(this);
-    ScheduleWhenOwned(GetOwner(),
-                      {m_qubits.first, m_qubits.second},
+    ScheduleWhenOwned({m_qubits.first, m_qubits.second},
                       &QnlRepeaterApplication::MeasureAndSend,
-                      this);
+                      this,
+                      m_qubits);
 }
 
 void
-QnlRepeaterApplication::MeasureAndSend()
+QnlRepeaterApplication::MeasureAndSend(const std::pair<std::string, std::string>& qubits)
 {
-    NS_LOG_FUNCTION(this);
+    NS_LOG_FUNCTION(this << qubits.first << qubits.second);
+    Ptr<QuantumNode> node = GetQuantumNode();
     // A local Bell measurement always succeeds in this profile.
     const BellOutcome outcome =
-        GetQuantumNode()->BellMeasure(m_qubits.first, m_qubits.second, BellRotation::NO_GATE_NOISE);
-    GetQuantumPhyEntity()->PartialTrace({m_qubits.first, m_qubits.second});
+        node->BellMeasure(qubits.first, qubits.second, BellRotation::NO_GATE_NOISE);
+    node->Discard({qubits.first, qubits.second});
     // Swap carries the two classical bits in Z, X order.
     SendMessage(QuantumProtocolHeader({outcome.z, outcome.x}));
     NotifyFinished();

@@ -7,7 +7,6 @@
 #include "entanglement-swap-source-application.h"
 
 #include "quantum-node.h"
-#include "quantum-phy-entity.h"
 
 #include "ns3/log.h"
 #include "ns3/pair.h"
@@ -46,19 +45,20 @@ EntanglementSwapSourceApplication::DoStartApplication()
     NS_LOG_FUNCTION(this);
     // The repeater measures once it holds both qubits; one of them comes from
     // the previous node.
-    ScheduleWhenOwned(GetOwner(),
-                      {m_qubits.first, m_qubits.second},
+    ScheduleWhenOwned({m_qubits.first, m_qubits.second},
                       &EntanglementSwapSourceApplication::MeasureAndSend,
-                      this);
+                      this,
+                      m_qubits);
 }
 
 void
-EntanglementSwapSourceApplication::MeasureAndSend()
+EntanglementSwapSourceApplication::MeasureAndSend(const std::pair<std::string, std::string>& qubits)
 {
-    NS_LOG_FUNCTION(this);
+    NS_LOG_FUNCTION(this << qubits.first << qubits.second);
+    Ptr<QuantumNode> node = GetQuantumNode();
     const BellOutcome outcome =
-        GetQuantumNode()->BellMeasure(m_qubits.first, m_qubits.second, BellRotation::NO_GATE_NOISE);
-    GetQuantumPhyEntity()->PartialTrace({m_qubits.first, m_qubits.second});
+        node->BellMeasure(qubits.first, qubits.second, BellRotation::NO_GATE_NOISE);
+    node->Discard({qubits.first, qubits.second});
     SendMessage(QuantumProtocolHeader({outcome.z, outcome.x}));
     // The part of this repeater is over.
     NotifyFinished();

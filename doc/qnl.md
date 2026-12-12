@@ -75,6 +75,9 @@ role members and the order of match arms do not matter.
   In one event the node runs `BellMeasure`, discards the measured halves,
   sends the outcome and finishes. The first result selects Z, the second X.
   The message carries those two bits in that order. No qubit travels in it.
+  The generated step uses the names selected by the local
+  `ScheduleWhenOwned` wait. Both `BellMeasure` and `Discard` run on
+  that node; the repeater never accesses the joint physical state.
 * Match both `Ok(b) => send(dst, Swap(b))` and
   `Err(_) => { emit SwapFailed(); }`. The latter is the only supported
   failure arm. A valid local measurement cannot fail in this simulator,
@@ -94,6 +97,9 @@ reordered. The node list and the workload have meaningful order.
   with suffix `bps`, `kbps`, `Mbps` or `Gbps`, from 1 bps through 100 Gbps.
   `packet_size` is the minimum UDP payload in bytes, including the quantum
   protocol header. Use 0 through 1452 to fit one standard IPv6 frame.
+  This is an explicit source setting. It takes precedence over
+  `--ns3::QuantumApplication::PacketSize`. The handwritten swapping
+  example sets 1024 as a default, which that option can override.
 * `bell_rotation: NoGateNoise` exempts just the repeater's CNOT and H
   from gate noise. `NodeGateNoise` uses the node's usual noise. Gates take
   no simulated time. Memory and gate dephasing retain their qns-3 defaults.

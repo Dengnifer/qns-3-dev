@@ -71,7 +71,7 @@ def distribute(pair: Distribution) -> str:
 #  @return File contents indexed by relative path.
 def generate(program: Experiment) -> dict[str, str]:
     protocol = program.protocol
-    fields = {Half.PREVIOUS: "m_qubits.first", Half.NEXT: "m_qubits.second"}
+    fields = {Half.PREVIOUS: "qubits.first", Half.NEXT: "qubits.second"}
     application = render(
         "application.cc.in",
         first=fields[protocol.operands[0]],

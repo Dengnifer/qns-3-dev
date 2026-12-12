@@ -64,8 +64,7 @@ DistillationNestedDestinationApplication::WaitForQubits()
 {
     NS_LOG_FUNCTION(this);
     // The announcement may overtake the qubits.
-    ScheduleWhenOwned(GetOwner(),
-                      {m_rounds.front().goal, m_rounds.front().meas},
+    ScheduleWhenOwned({m_rounds.front().goal, m_rounds.front().meas},
                       &DistillationNestedDestinationApplication::MeasureAndReply,
                       this);
 }

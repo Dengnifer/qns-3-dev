@@ -49,22 +49,33 @@ class TeleportationAdaptedApplication : public QuantumApplication
   private:
     void DoStartApplication() override;
 
+    /// Inputs selected when Alice distributes the pair.
+    struct Hop
+    {
+        std::pair<std::string, std::string> flags; ///< Alice's input and retained half
+        std::string target;                        ///< Bob's half
+        std::string peer;                          ///< Bob's owner name
+    };
+
     /**
      * Wait until Alice's node has her two qubits and no other protocol holds
      * them.
+     * @param hop The current teleportation.
      */
-    void WaitForQubits();
+    void WaitForQubits(const Hop& hop);
 
     /**
      * Rotate Alice's two qubits into the Bell basis, then wait until Bob
      * has his half of the pair.
+     * @param hop The current teleportation.
      */
-    void Rotate();
+    void Rotate(const Hop& hop);
 
     /**
      * Apply Bob's corrections, controlled by Alice's qubits.
+     * @param hop The current teleportation.
      */
-    void Correct();
+    void Correct(const Hop& hop);
 
     std::string m_lastOwner; //!< Owner at the end of the teleportation chain
     std::pair<std::string, std::string>

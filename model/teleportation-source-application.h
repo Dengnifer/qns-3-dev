@@ -44,13 +44,15 @@ class TeleportationSourceApplication : public QuantumApplication
     /**
      * Wait until Alice's node has her two qubits and no other protocol holds
      * them.
+     * @param qubits The input and the retained half selected at startup.
      */
-    void WaitForQubits();
+    void WaitForQubits(const std::pair<std::string, std::string>& qubits);
 
     /**
      * Measure the two qubits of Alice and send the outcomes to Bob.
+     * @param qubits The two halves taken by the wait.
      */
-    void MeasureAndSend();
+    void MeasureAndSend(const std::pair<std::string, std::string>& qubits);
 
     std::pair<std::string, std::string>
         m_qubits;        //!< Alice's qubit to teleport and her half of the pair

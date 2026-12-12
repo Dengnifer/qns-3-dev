@@ -271,6 +271,14 @@ it is a channel of quantum information, a map on the state of the qubit: its
 noise belong to the node; a qubit gets the memory noise for the time it has
 waited when it is next used or read.
 
+An attribute is a named setting on an ns-3 object. The teleportation and
+swapping source helpers now respect the `PacketSize` attribute. Its default
+is zero: send the header without padding. To reproduce the old helper timing,
+call `source.SetAttribute("PacketSize", UintegerValue(1024));` before
+`source.Install()`. The two handwritten sampled examples still use 1024
+unless you pass, for example, `--ns3::QuantumApplication::PacketSize=100`.
+The compiled example uses the explicit `packet_size` in QNSL.
+
 To write a new protocol, derive an application from `QuantumApplication`.
 Call local routines such as `BellMeasure`, `PauliCorrect` and `DistillStep` on
 `GetQuantumNode()`. Each runs in the current step, on this node's qubits.
@@ -289,9 +297,11 @@ DistributeEpr({"A0", "B0"});   // keep A0, send B0 to the peer application
 const BellOutcome outcome = GetQuantumNode()->BellMeasure("input", "A0");
 SendMessage(QuantumProtocolHeader({outcome.z, outcome.x}));
 // In the peer application: run when its node has B0
-ScheduleWhenOwned(GetOwner(), {"B0"}, &MyApplication::Proceed, this);
+ScheduleWhenOwned({"B0"}, &MyApplication::Proceed, this);
 ```
 
+Use `GetQuantumNode()->PrepareQubit(name, state)` for a new local qubit
+and `GetQuantumNode()->Discard({left, right})` to discard local qubits.
 An application holds the qubits that it creates, receives or takes until it
 calls `NotifyFinished`; another protocol of the node that waits for one of
 them with `ScheduleWhenOwned` runs then.

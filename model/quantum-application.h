@@ -64,8 +64,9 @@ class Socket;
  *
  * As in SourceApplication and SinkApplication, the peer is the socket address
  * in the Remote attribute and the application receives on the socket address
- * in the Local attribute. QuantumApplicationHelper fills in both when it
- * installs the application.
+ * in the Local attribute. QuantumApplicationHelper resolves missing addresses
+ * at installation. Set Local before initialization, when the node registers
+ * the receiving service.
  *
  * An application that needs entanglement with its peer calls
  * DistributeEpr(), which asks the Bell pair service of its node.
@@ -154,6 +155,17 @@ class QuantumApplication : public Application
     void Schedule(const Time& delay, Ts&&... args);
 
     /**
+     * Wait for this node to own the qubits and for any other holder to finish.
+     * The step takes the qubits when it runs, as in the explicit-owner overload.
+     * @tparam Ts \deduced Argument types.
+     * @param qubits Names of the local qubits.
+     * @param [in] args The function to call and its arguments.
+     */
+    template <typename... Ts>
+    void ScheduleWhenOwned(const std::vector<std::string>& qubits, Ts&&... args);
+
+    /**
+     * For exact protocols and custom applications that specify an owner.
      * Schedule a step of the protocol for the moment at which an owner has
      * certain qubits in its memory and no other protocol holds them there:
      * the current time if that is so already, else the time at which the last
@@ -201,8 +213,9 @@ class QuantumApplication : public Application
     /**
      * Report that the protocol of this application has finished.
      *
-     * This frees the qubits that the protocol holds and fires the Finished
-     * trace source. Every protocol calls it when its part is over, on every
+     * This frees all held qubits, then fires Free for each and finally
+     * Finished. Both kinds of sink run as the simulation script.
+     * Every protocol calls it when its part is over, on every
      * node, or the qubits that it leaves stay in use. Applications do not
      * compute results themselves: a simulation script connects to the trace
      * source and reads what it wants from QuantumPhyEntity at that moment. A
@@ -247,6 +260,15 @@ class QuantumApplication : public Application
   private:
     void StartApplication() override;
     void StopApplication() override;
+
+    /**
+     * Set the receiving endpoint before the Bell pair service binds it.
+     * @param local Socket address to receive on.
+     */
+    void SetLocal(const Address& local);
+
+    /** @return The receiving endpoint, if set. */
+    Address GetLocal() const;
 
     /**
      * Create the socket. It sends the messages and receives the replies, and
@@ -326,7 +348,7 @@ class QuantumApplication : public Application
     std::string m_peerOwner;           //!< Owner name of the peer node, if any
     uint32_t m_packetSize{0};          //!< Minimum size of a message, in bytes
     Ptr<Socket> m_socket;              //!< Sends and receives the classical messages
-    Ptr<QuantumPhyEntity> m_qphyent;   //!< The physical layer, while the application runs
+    Ptr<QuantumPhyEntity> m_phy;       //!< The physical layer, while the application runs
     std::vector<EventId> m_events;     //!< Steps scheduled with Schedule()
     std::vector<Waiting> m_waiting;    //!< Steps scheduled with ScheduleWhenOwned(), in order
     bool m_runWaitingScheduled{false}; //!< RunWaiting() is scheduled and has not run
@@ -348,6 +370,13 @@ QuantumApplication::Schedule(const Time& delay, Ts&&... args)
                               &QuantumApplication::RunStep,
                               this,
                               Ptr<EventImpl>(MakeEvent(std::forward<Ts>(args)...), false)));
+}
+
+template <typename... Ts>
+void
+QuantumApplication::ScheduleWhenOwned(const std::vector<std::string>& qubits, Ts&&... args)
+{
+    ScheduleWhenOwned(GetOwner(), qubits, std::forward<Ts>(args)...);
 }
 
 template <typename... Ts>

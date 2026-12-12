@@ -66,7 +66,8 @@ void
 DistillationNestedAdaptedApplication::DoStartApplication()
 {
     NS_LOG_FUNCTION(this);
-    if (m_srcQubits.empty())
+    m_nPairs = m_srcQubits.size();
+    if (m_nPairs == 0)
     {
         // Bob's application only answers. It has no peer; Alice's has one.
         NS_ABORT_MSG_UNLESS(GetPeerOwner().empty(),
@@ -74,14 +75,17 @@ DistillationNestedAdaptedApplication::DoStartApplication()
                             "SrcQubits and DstQubits attributes");
         return;
     }
-    NS_ABORT_MSG_UNLESS(m_srcQubits.size() == m_dstQubits.size(),
+    NS_ABORT_MSG_UNLESS(m_nPairs == m_dstQubits.size(),
                         "SrcQubits and DstQubits must name the two qubits of the same pairs");
-    const std::size_t nPairs = m_srcQubits.size();
-    NS_ABORT_MSG_IF(nPairs < 2 || (nPairs & (nPairs - 1)) != 0,
-                    "Nested distillation needs a power of two of pairs, got " << nPairs);
+    NS_ABORT_MSG_IF(m_nPairs < 2 || (m_nPairs & (m_nPairs - 1)) != 0,
+                    "Nested distillation needs a power of two of pairs, got " << m_nPairs);
+    // Preparing the flag fires Store before the rounds have been scheduled.
+    const auto srcQubits = m_srcQubits;
+    const auto dstQubits = m_dstQubits;
+    m_successFlag = m_flagQubit;
     // The flag starts as 1, "every round so far succeeded".
-    GetQuantumPhyEntity()->GenerateQubitsPure(GetOwner(), QuantumState::KET_1, {m_flagQubit});
-    Distillate(m_srcQubits, m_dstQubits);
+    GetQuantumNode()->PrepareQubit(m_successFlag, QuantumState::KET_1);
+    Distillate(srcQubits, dstQubits);
 }
 
 void
@@ -124,10 +128,10 @@ DistillationNestedAdaptedApplication::DistillateOnce(const std::vector<std::stri
     const std::size_t half = srcQubits.size() / 2;
     GetQuantumNode()->DistillToFlag(srcQubits[0], srcQubits[half]);
     // The round over all the pairs is the last one: Bob's protocol ends with it.
-    const bool last = srcQubits.size() == m_srcQubits.size();
+    const bool last = srcQubits.size() == m_nPairs;
     SendMessage(
         QuantumProtocolHeader({last},
-                              {srcQubits[half], dstQubits[0], dstQubits[half], m_flagQubit}));
+                              {srcQubits[half], dstQubits[0], dstQubits[half], m_successFlag}));
 }
 
 void
@@ -135,14 +139,14 @@ DistillationNestedAdaptedApplication::HandleMessage(const QuantumProtocolHeader&
                                                     const Address& from)
 {
     NS_LOG_FUNCTION(this << message << from);
-    if (!m_srcQubits.empty())
+    if (m_nPairs != 0)
     {
         // Alice: Bob has finished a round. Distilling n pairs into one takes
         // n - 1 rounds.
         NS_ABORT_MSG_UNLESS(message.GetBits().empty() && message.GetNames().empty(),
                             "Malformed distillation reply (" << message << ")");
         ++m_nRoundsDone;
-        if (m_nRoundsDone + 1 == m_srcQubits.size())
+        if (m_nRoundsDone + 1 == m_nPairs)
         {
             // Simplify the state so that reading the result is cheap.
             GetQuantumPhyEntity()->Compact();
@@ -168,8 +172,7 @@ DistillationNestedAdaptedApplication::WaitForQubits()
 {
     NS_LOG_FUNCTION(this);
     // The announcement may overtake the qubits.
-    ScheduleWhenOwned(GetOwner(),
-                      {m_rounds.front().dstGoal, m_rounds.front().dstMeasured},
+    ScheduleWhenOwned({m_rounds.front().dstGoal, m_rounds.front().dstMeasured},
                       &DistillationNestedAdaptedApplication::FinishRound,
                       this);
 }

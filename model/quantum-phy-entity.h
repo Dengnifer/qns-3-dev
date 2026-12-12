@@ -395,7 +395,7 @@ class QuantumPhyEntity : public Object
      * moment it enters the memory. There are three ways, and each of them
      * ends in this function:
      * - a protocol creates the qubit: the entity calls this for the protocol
-     *   that is acting, see SetActor();
+     *   running the step;
      * - the qubit arrives for an application: the Bell pair service of the
      *   node calls this, see DistributeEprProtocol::DistributeEprTo();
      * - a waiting step of an application takes the qubit, see
@@ -417,7 +417,9 @@ class QuantumPhyEntity : public Object
     void HoldQubits(const std::vector<std::string>& qubits, const Object* holder);
 
     /**
-     * End every hold of a protocol; for a protocol that has finished.
+     * End every hold of a protocol, then fire Free for each released qubit.
+     * The owner and name describe the release, even if an earlier sink has
+     * since discarded the qubit.
      *
      * @param holder The protocol.
      */
@@ -431,18 +433,6 @@ class QuantumPhyEntity : public Object
      * @return True if no other protocol holds any of the qubits.
      */
     bool IsFree(const std::vector<std::string>& qubits, const Object* holder) const;
-
-    /**
-     * Say which protocol is acting from now on. QuantumApplication sets this
-     * around each of its steps, so that the entity can tell the holder of a
-     * qubit from another protocol of the same node, and knows which protocol
-     * holds a qubit that is created. A trace sink that is called during a
-     * step runs as that protocol; the Finished trace source of an application
-     * is fired with no protocol acting.
-     *
-     * @param actor The protocol, or null for none.
-     */
-    void SetActor(const Object* actor);
 
     /// @}
 
@@ -473,6 +463,12 @@ class QuantumPhyEntity : public Object
      * @param node The QuantumNode on which the routine was called.
      */
     void RequireLocalNode(const QuantumNode* node) const;
+
+    /**
+     * Discard qubits after the caller has checked access to all of them.
+     * @param qubits Names of the qubits to remove.
+     */
+    void DoPartialTrace(const std::vector<std::string>& qubits);
 
     /**
      * Apply a gate with the physical ownership, protocol hold and memory checks.

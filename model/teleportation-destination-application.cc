@@ -45,19 +45,19 @@ TeleportationDestinationApplication::HandleMessage(const QuantumProtocolHeader& 
     const bool zFlag = message.GetBits()[0];
     const bool xFlag = message.GetBits()[1];
     // The outcomes may overtake the qubit; the corrections wait for it.
-    ScheduleWhenOwned(GetOwner(),
-                      {m_qubit},
+    ScheduleWhenOwned({m_qubit},
                       &TeleportationDestinationApplication::Correct,
                       this,
+                      m_qubit,
                       zFlag,
                       xFlag);
 }
 
 void
-TeleportationDestinationApplication::Correct(bool zFlag, bool xFlag)
+TeleportationDestinationApplication::Correct(const std::string& qubit, bool zFlag, bool xFlag)
 {
-    NS_LOG_FUNCTION(this << zFlag << xFlag);
-    GetQuantumNode()->PauliCorrect(m_qubit, {zFlag, xFlag});
+    NS_LOG_FUNCTION(this << qubit << zFlag << xFlag);
+    GetQuantumNode()->PauliCorrect(qubit, {zFlag, xFlag});
     NotifyFinished();
 }
 

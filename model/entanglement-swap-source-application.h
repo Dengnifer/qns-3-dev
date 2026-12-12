@@ -37,8 +37,9 @@ class EntanglementSwapSourceApplication : public QuantumApplication
 
     /**
      * Measure the two qubits in the Bell basis and send the outcomes.
+     * @param qubits The two halves selected when the wait began.
      */
-    void MeasureAndSend();
+    void MeasureAndSend(const std::pair<std::string, std::string>& qubits);
 
     std::pair<std::string, std::string>
         m_qubits; //!< Qubits entangled with the previous and next node
