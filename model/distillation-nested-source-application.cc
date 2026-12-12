@@ -7,7 +7,7 @@
 #include "distillation-nested-source-application.h"
 
 #include "quantum-basis.h"
-#include "quantum-phy-entity.h"
+#include "quantum-node.h"
 
 #include "ns3/abort.h"
 #include "ns3/attribute-container.h"
@@ -113,13 +113,10 @@ DistillationNestedSourceApplication::DistillateOnce(const std::vector<std::strin
     NS_LOG_FUNCTION(this << srcQubits.size());
     // Each half has been distilled into its first pair.
     const std::size_t half = srcQubits.size() / 2;
-    Ptr<QuantumPhyEntity> qphyent = GetQuantumPhyEntity();
-    const std::string owner = GetOwner();
-    qphyent->ApplyGate(owner, QuantumGate::CNOT, {}, {srcQubits[half], srcQubits[0]});
-    const unsigned outcome = qphyent->Measure(owner, srcQubits[half]).outcome;
+    const bool outcome = GetQuantumNode()->DistillStep(srcQubits[0], srcQubits[half]);
     // The round over all the pairs is the last one: Bob's protocol ends with it.
     const bool last = srcQubits.size() == m_srcQubits.size();
-    SendMessage(QuantumProtocolHeader({outcome == 1, last}, {dstQubits[0], dstQubits[half]}));
+    SendMessage(QuantumProtocolHeader({outcome, last}, {dstQubits[0], dstQubits[half]}));
 }
 
 void

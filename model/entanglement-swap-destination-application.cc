@@ -6,7 +6,7 @@
 
 #include "entanglement-swap-destination-application.h"
 
-#include "quantum-phy-entity.h"
+#include "quantum-node.h"
 
 #include "ns3/abort.h"
 #include "ns3/log.h"
@@ -65,17 +65,7 @@ void
 EntanglementSwapDestinationApplication::Correct()
 {
     NS_LOG_FUNCTION(this);
-    // The identity is applied as a gate so that both branches suffer gate noise.
-    Ptr<QuantumPhyEntity> qphyent = GetQuantumPhyEntity();
-    const std::string owner = GetOwner();
-    qphyent->ApplyGate(owner,
-                       m_flagX ? QuantumGate::PAULI_X : QuantumGate::IDENTITY,
-                       {},
-                       {m_qubit});
-    qphyent->ApplyGate(owner,
-                       m_flagZ ? QuantumGate::PAULI_Z : QuantumGate::IDENTITY,
-                       {},
-                       {m_qubit});
+    GetQuantumNode()->PauliCorrect(m_qubit, {m_flagZ, m_flagX});
     NotifyFinished();
 }
 

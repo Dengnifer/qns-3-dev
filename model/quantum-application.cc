@@ -22,6 +22,7 @@
 #include "ns3/uinteger.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace ns3
 {
@@ -30,43 +31,41 @@ NS_LOG_COMPONENT_DEFINE("QuantumApplication");
 
 NS_OBJECT_ENSURE_REGISTERED(QuantumApplication);
 
-namespace
-{
-
 /**
- * While an object of this class lives, an application is the protocol that
- * acts on the qubits; see QuantumPhyEntity::SetActor().
+ * Identify the caller of local routines across networks for one step.
+ * Only the application's own network uses the actor for qubit holds.
  */
-class Acting
+class QuantumApplicationScope
 {
   public:
     /**
      * Constructor.
      *
      * @param qphyent The quantum physical entity.
-     * @param actor The application that acts.
+     * @param actor The application that acts, or null for a Finished sink.
      */
-    Acting(Ptr<QuantumPhyEntity> qphyent, const Object* actor)
-        : m_qphyent(qphyent)
+    QuantumApplicationScope(Ptr<QuantumPhyEntity> qphyent, const QuantumApplication* actor)
+        : m_qphyent(qphyent),
+          m_previousActor(qphyent->m_actor),
+          m_previousApplication(std::exchange(QuantumPhyEntity::g_activeApplication, actor))
     {
         m_qphyent->SetActor(actor);
     }
 
-    /// Destructor: nobody acts any more.
-    ~Acting()
+    ~QuantumApplicationScope()
     {
-        m_qphyent->SetActor(nullptr);
+        m_qphyent->SetActor(m_previousActor);
+        QuantumPhyEntity::g_activeApplication = m_previousApplication;
     }
 
-    // One object stands for one step.
-    Acting(const Acting&) = delete;
-    Acting& operator=(const Acting&) = delete;
+    QuantumApplicationScope(const QuantumApplicationScope&) = delete;
+    QuantumApplicationScope& operator=(const QuantumApplicationScope&) = delete;
 
   private:
-    Ptr<QuantumPhyEntity> m_qphyent; //!< The quantum physical entity
+    Ptr<QuantumPhyEntity> m_qphyent;          //!< The quantum physical entity
+    const Object* m_previousActor;            ///< Previous actor in this network
+    const Application* m_previousApplication; ///< Previous caller on this thread
 };
-
-} // namespace
 
 TypeId
 QuantumApplication::GetTypeId()
@@ -137,7 +136,7 @@ void
 QuantumApplication::DoInitialize()
 {
     NS_LOG_FUNCTION(this);
-    NS_ABORT_MSG_UNLESS(GetNode()->GetObject<QuantumNode>(),
+    NS_ABORT_MSG_UNLESS(GetQuantumNode(),
                         "A quantum application must be installed on a quantum node; "
                         "see QuantumNetStackHelper");
     if (!m_local.IsInvalid())
@@ -153,7 +152,7 @@ void
 QuantumApplication::StartApplication()
 {
     NS_LOG_FUNCTION(this);
-    m_qphyent = GetNode()->GetObject<QuantumNode>()->GetQuantumPhyEntity();
+    m_qphyent = GetQuantumNode()->GetQuantumPhyEntity();
     // A waiting step may become ready when a qubit enters a memory and when
     // another protocol frees a qubit.
     m_qphyent->TraceConnectWithoutContext("Store",
@@ -166,7 +165,7 @@ QuantumApplication::StartApplication()
         OpenSocket();
         NS_ABORT_MSG_IF(m_socket->Bind(m_local) == -1, "Failed to bind to " << m_local);
     }
-    const Acting acting(m_qphyent, this);
+    const QuantumApplicationScope acting(m_qphyent, this);
     DoStartApplication();
 }
 
@@ -224,7 +223,7 @@ QuantumApplication::Track(const EventId& event)
 void
 QuantumApplication::RunStep(Ptr<EventImpl> step)
 {
-    const Acting acting(m_qphyent, this);
+    const QuantumApplicationScope acting(m_qphyent, this);
     step->Invoke();
 }
 
@@ -323,7 +322,7 @@ QuantumApplication::HandleRead(Ptr<Socket> socket)
         packet->RemoveHeader(message);
         NS_LOG_INFO("At " << Simulator::Now().As(Time::S) << " " << GetOwner() << " received ("
                           << message << ")");
-        const Acting acting(m_qphyent, this);
+        const QuantumApplicationScope acting(m_qphyent, this);
         HandleMessage(message, from);
     }
 }
@@ -382,9 +381,8 @@ QuantumApplication::NotifyFinished()
     m_qphyent->FreeAllQubits(this);
     // The sinks are code of the simulation script, not of this protocol: a
     // qubit that one of them creates is not a qubit of this protocol.
-    m_qphyent->SetActor(nullptr);
+    const QuantumApplicationScope simulation(m_qphyent, nullptr);
     m_finishedTrace(this);
-    m_qphyent->SetActor(this);
 }
 
 bool
@@ -415,10 +413,16 @@ QuantumApplication::GetPeerOwner() const
     return m_peerOwner;
 }
 
+Ptr<QuantumNode>
+QuantumApplication::GetQuantumNode() const
+{
+    return GetNode()->GetObject<QuantumNode>();
+}
+
 std::string
 QuantumApplication::GetOwner() const
 {
-    return GetNode()->GetObject<QuantumNode>()->GetOwner();
+    return GetQuantumNode()->GetOwner();
 }
 
 } // namespace ns3

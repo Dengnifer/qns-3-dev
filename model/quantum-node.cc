@@ -6,10 +6,12 @@
 
 #include "quantum-node.h"
 
+#include "quantum-error-correcting-code.h"
 #include "quantum-error-model.h"
 #include "quantum-memory.h"
 #include "quantum-net-device.h"
 #include "quantum-phy-entity.h"
+#include "steane-code.h"
 
 #include "ns3/abort.h"
 #include "ns3/address-utils.h"
@@ -20,6 +22,7 @@
 #include "ns3/object-factory.h"
 #include "ns3/pointer.h"
 #include "ns3/string.h"
+#include "ns3/type-id.h"
 
 namespace ns3
 {
@@ -42,6 +45,12 @@ QuantumNode::GetTypeId()
                           StringValue(""),
                           MakeStringAccessor(&QuantumNode::m_owner),
                           MakeStringChecker())
+            .AddAttribute(
+                "CodeType",
+                "Type of the local error correcting code, created when Encode or Decode is called.",
+                TypeIdValue(SteaneCode::GetTypeId()),
+                MakeTypeIdAccessor(&QuantumNode::m_codeType),
+                MakeTypeIdChecker())
             .AddAttribute("MemoryErrorModel",
                           "Memory noise of the qubits in the memory of this node. The "
                           "DefaultMemoryErrorModel of QuantumPhyEntity if left unset.",
@@ -64,6 +73,8 @@ QuantumNode::QuantumNode(Ptr<QuantumPhyEntity> qphyent, const std::string& owner
       m_memory(CreateObject<QuantumMemory>())
 {
     NS_LOG_FUNCTION(this << owner);
+    NS_ABORT_MSG_IF(owner == QuantumPhyEntity::SIMULATOR_OWNER,
+                    "The owner name " << owner << " is reserved; choose a node name such as Alice");
 }
 
 void
@@ -72,6 +83,7 @@ QuantumNode::DoDispose()
     NS_LOG_FUNCTION(this);
     m_qphyent = nullptr;
     m_memory = nullptr;
+    m_code = nullptr;
     m_memoryModel = nullptr;
     m_gateModel = nullptr;
     m_gateModels.clear();
@@ -188,6 +200,81 @@ bool
 QuantumNode::HasQubit(const std::string& qubit) const
 {
     return m_memory->HasQubit(qubit);
+}
+
+void
+QuantumNode::BellRotate(const std::string& first, const std::string& second, BellRotation rotation)
+{
+    m_qphyent->RequireLocalNode(this);
+    const bool gateNoise = rotation == BellRotation::NODE_GATE_NOISE;
+    m_qphyent->DoApplyGate(m_owner, QuantumGate::CNOT, {}, {second, first}, gateNoise);
+    m_qphyent->DoApplyGate(m_owner, QuantumGate::HADAMARD, {}, {first}, gateNoise);
+}
+
+BellOutcome
+QuantumNode::BellMeasure(const std::string& first, const std::string& second, BellRotation rotation)
+{
+    BellRotate(first, second, rotation);
+    return {m_qphyent->Measure(m_owner, first).outcome == 1,
+            m_qphyent->Measure(m_owner, second).outcome == 1};
+}
+
+void
+QuantumNode::PauliCorrect(const std::string& target, BellOutcome outcome)
+{
+    m_qphyent->RequireLocalNode(this);
+    m_qphyent->ApplyGate(m_owner,
+                         outcome.x ? QuantumGate::PAULI_X : QuantumGate::IDENTITY,
+                         {},
+                         {target});
+    m_qphyent->ApplyGate(m_owner,
+                         outcome.z ? QuantumGate::PAULI_Z : QuantumGate::IDENTITY,
+                         {},
+                         {target});
+}
+
+void
+QuantumNode::DistillToFlag(const std::string& goal, const std::string& second)
+{
+    m_qphyent->RequireLocalNode(this);
+    m_qphyent->ApplyGate(m_owner, QuantumGate::CNOT, {}, {second, goal});
+}
+
+bool
+QuantumNode::DistillStep(const std::string& goal, const std::string& second)
+{
+    DistillToFlag(goal, second);
+    return m_qphyent->Measure(m_owner, second).outcome == 1;
+}
+
+Ptr<QuantumErrorCorrectingCode>
+QuantumNode::GetCode()
+{
+    m_qphyent->RequireLocalNode(this);
+    if (!m_code || m_code->GetInstanceTypeId() != m_codeType)
+    {
+        NS_ABORT_MSG_UNLESS(m_codeType != TypeId() &&
+                                m_codeType.IsChildOf(QuantumErrorCorrectingCode::GetTypeId()) &&
+                                m_codeType.HasConstructor(),
+                            "Set CodeType to a concrete QuantumErrorCorrectingCode "
+                            "such as ns3::SteaneCode");
+        ObjectFactory factory;
+        factory.SetTypeId(m_codeType);
+        m_code = factory.Create<QuantumErrorCorrectingCode>();
+    }
+    return m_code;
+}
+
+void
+QuantumNode::Encode(const std::vector<std::string>& block)
+{
+    GetCode()->Encode(*this, block);
+}
+
+void
+QuantumNode::Decode(const std::vector<std::string>& block)
+{
+    GetCode()->Decode(*this, block);
 }
 
 void

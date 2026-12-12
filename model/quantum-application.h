@@ -27,6 +27,7 @@ namespace ns3
 
 class DistributeEprProtocol;
 class Packet;
+class QuantumNode;
 class QuantumPhyEntity;
 class Socket;
 
@@ -208,6 +209,12 @@ class QuantumApplication : public Application
      * qubit that the script creates in such a sink is held by nobody.
      */
     void NotifyFinished();
+
+    /**
+     * Get the quantum node on which this application runs.
+     * @return The quantum part of the application's node.
+     */
+    Ptr<QuantumNode> GetQuantumNode() const;
 
     /**
      * Get the quantum physical entity.

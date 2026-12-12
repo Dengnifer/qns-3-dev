@@ -252,8 +252,12 @@ it is a channel of quantum information, a map on the state of the qubit: its
 noise belong to the node; a qubit gets the memory noise for the time it has
 waited when it is next used or read.
 
-To write a new protocol, derive an application from `QuantumApplication` and
-operate on qubits through `QuantumPhyEntity`. A classical message is a
+To write a new protocol, derive an application from `QuantumApplication`.
+Call local routines such as `BellMeasure`, `PauliCorrect` and `DistillStep` on
+`GetQuantumNode()`. Each runs in the current step, on this node's qubits.
+`Encode` and `Decode` use the code selected by `QuantumNode::CodeType`; see
+[Steane encoding](doc/quantum.rst#steane-encoding) for the wire order.
+A classical message is a
 `QuantumProtocolHeader`, which carries bits and names; send it with
 `SendMessage` and receive it in `HandleMessage`. Schedule the steps of the
 protocol with `Schedule`, so that stopping the application cancels them. A
@@ -261,8 +265,10 @@ protocol that needs entanglement asks the Bell pair service of its node, as a
 transport protocol asks IP, and its peer acts when the qubit has arrived:
 
 ```cpp
-SendMessage(QuantumProtocolHeader({outcomeZ, outcomeX}));   // two measurement outcomes
 DistributeEpr({"A0", "B0"});   // keep A0, send B0 to the peer application
+// When the input and A0 are ready on the sender:
+const BellOutcome outcome = GetQuantumNode()->BellMeasure("input", "A0");
+SendMessage(QuantumProtocolHeader({outcome.z, outcome.x}));
 // In the peer application: run when its node has B0
 ScheduleWhenOwned(GetOwner(), {"B0"}, &MyApplication::Proceed, this);
 ```

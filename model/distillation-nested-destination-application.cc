@@ -6,7 +6,7 @@
 
 #include "distillation-nested-destination-application.h"
 
-#include "quantum-phy-entity.h"
+#include "quantum-node.h"
 
 #include "ns3/abort.h"
 #include "ns3/log.h"
@@ -77,10 +77,7 @@ DistillationNestedDestinationApplication::MeasureAndReply()
     const Round round = m_rounds.front();
     m_rounds.pop_front();
 
-    Ptr<QuantumPhyEntity> qphyent = GetQuantumPhyEntity();
-    const std::string owner = GetOwner();
-    qphyent->ApplyGate(owner, QuantumGate::CNOT, {}, {round.meas, round.goal});
-    const bool outcomeBob = qphyent->Measure(owner, round.meas).outcome == 1;
+    const bool outcomeBob = GetQuantumNode()->DistillStep(round.goal, round.meas);
 
     const bool win = round.outcomeAlice == outcomeBob;
     ++m_nRoundsDone;

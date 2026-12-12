@@ -793,6 +793,65 @@ two qubits have arrived, one round at a time, and replies.
   with a finite data rate Bob's steps are then some microseconds apart,
   unless both are given the same `PacketSize`.
 
+## Local routines
+
+### 45. Local routines belong to the node; the application runs the protocol
+
+`QuantumApplication::GetQuantumNode()` finds the quantum part of its node,
+as `DhcpClient::StartApplication` finds IPv4 in ns-3.49
+(`src/internet-apps/model/dhcp-client.cc:162`). A local routine takes no
+owner argument. It runs in the calling event (decision 40), after the
+application's waits (decision 41). Messages, replies, independent discards
+and the end of the protocol stay in the application.
+
+- Why: a protocol should say that the node measures a Bell pair, without
+  repeating the gates, the order of their arguments or the order of the
+  measurements. The node supplies its own identity. Only the physical
+  entity touches the joint state and checks ownership and holds.
+- The entity checks the registered object and the acting application's
+  node once per local routine. A name alone would let a second
+  `QuantumNode` use the first one's qubits, and a hold alone would let Bob
+  act through Alice's node when her qubits are free.
+- Two networks may both have a Bob (decision 4). The second network's
+  entity sees no actor when the first Bob runs a step. So the step records
+  its caller on the current thread, while each entity keeps its own qubit
+  holds. Event context cannot identify the caller: a `Finished` sink runs
+  in the same event but may use either network (decision 44). The step
+  clears the caller for the sink and restores it on return. Low-level
+  calls still allow exact calculations across nodes.
+- Teleportation and swapping both measure Z then X. Only swapping omits
+  gate noise on the rotation and discards the two qubits. Its explicit
+  `BellRotation::NO_GATE_NOISE` changes neither memory noise nor the
+  ownership check. We rejected passing the simulator owner to a local
+  routine: that would also allow it to act on another node's qubits. The
+  constructor itself now refuses that reserved owner name.
+- The sampled correction applies two gates even for two zero bits: skipping
+  an identity skips its noise. Exact teleportation uses `BellRotate` and
+  exact distillation uses `DistillToFlag` to keep the results in qubits.
+  Combining flags from different nodes, rotating simulated repeaters and
+  applying controlled corrections require access to the joint state.
+  `QuantumExactRoutines` is private to the exact applications. A public
+  set of simulator routines would give sampled protocols that access too.
+
+### 46. A node creates its selected code when it first needs it
+
+`QuantumNode::CodeType` names a concrete `QuantumErrorCorrectingCode`.
+The node uses an `ObjectFactory` to create it for `Encode` or `Decode`
+and reuses it while the selection stays the same. The type selection and
+factory follow `TcpL4Protocol::GetTypeId` and `CreateSocket` in ns-3.49
+(`src/internet/model/tcp-l4-protocol.cc:73-77,189-199`; decision 18).
+
+- Why: a simulation can select a code per node. Nodes that never encode or
+  decode create no code object. Hard-wiring Steane gates into the node
+  would make the choice part of every protocol.
+- Only the node calls the code's private encoder and decoder. A public
+  entry point on the code would bypass the same identity check.
+- The caller supplies the whole block and keeps it. Creating and throwing
+  away ancillas inside the routine would hide their time in memory and
+  make their decoded states unavailable. Steane encoding uses the node's
+  ordinary H and CNOT gates. Decoding reverses that list; it performs no
+  syndrome measurement or recovery. Neither routine draws an outcome.
+
 ## Open questions
 
 - Classical messages are UDP datagrams and are not sent again. While the IP

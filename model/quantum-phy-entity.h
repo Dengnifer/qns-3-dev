@@ -25,6 +25,7 @@
 namespace ns3
 {
 
+class Application;
 class Node;
 class QuantumChannel;
 class QuantumErrorModel;
@@ -458,6 +459,35 @@ class QuantumPhyEntity : public Object
     void DoDispose() override;
 
   private:
+    /// Save and restore the caller of a step and this network's actor.
+    friend class QuantumApplicationScope;
+
+    /// Caller of a local routine, independent of which network receives the call.
+    inline static thread_local const Application* g_activeApplication{nullptr};
+
+    /// Local routines check the caller and can omit gate noise on a Bell rotation.
+    friend class QuantumNode;
+
+    /**
+     * Check the identity of the node before a local routine runs.
+     * @param node The QuantumNode on which the routine was called.
+     */
+    void RequireLocalNode(const QuantumNode* node) const;
+
+    /**
+     * Apply a gate with the physical ownership, protocol hold and memory checks.
+     * @param owner Owner applying the gate.
+     * @param gate Gate name.
+     * @param data Gate matrix, or empty for a standard gate.
+     * @param qubits Gate operands in backend order.
+     * @param gateNoise Whether to apply this owner's gate noise.
+     */
+    void DoApplyGate(const std::string& owner,
+                     const std::string& gate,
+                     const QuantumTensorData& data,
+                     const std::vector<std::string>& qubits,
+                     bool gateNoise);
+
     /// Prefix of the names of the ancilla qubits that the entity allocates.
     static inline const std::string ANCILLA_PREFIX{"ancilla#"};
 

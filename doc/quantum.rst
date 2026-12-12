@@ -97,6 +97,66 @@ exempt from this rule and from gate noise. Scripts use it to read results, and
 adapted protocols use it for the operations that stand in for classical
 communication.
 
+Local routines
+~~~~~~~~~~~~~~
+
+An application gets the quantum part of its own node with
+``GetQuantumNode()``. Each local routine acts on that node's qubits in the
+current event. The application waits for the qubits and sends any messages.
+For example, once the sender of a teleportation has both qubits::
+
+    const BellOutcome outcome = GetQuantumNode()->BellMeasure(input, localHalf);
+    SendMessage(QuantumProtocolHeader({outcome.z, outcome.x}));
+
+Use the registered object. Constructing a second ``QuantumNode`` with the
+same name does not give it access to the first one's qubits. An application
+can call local routines only on its own node, even if the qubits are free
+and a node in another network has the same name. A simulation program can
+use any registered node via ``node->GetObject<QuantumNode>()``. This includes
+a ``Finished`` callback. When it returns, the application is again limited
+to its own node.
+
+* ``BellRotate(first, second)`` applies CNOT from first to second, then H on
+  first. The two qubits now hold the Z and X flags. ``BellMeasure`` also
+  measures them in that order. Teleportation uses the node's gate noise and
+  keeps both measured qubits. A swapping repeater passes
+  ``BellRotation::NO_GATE_NOISE`` for the two gates and discards both qubits
+  after measurement. Ownership checks and memory noise apply in either case.
+* ``PauliCorrect(target, outcome)`` applies X if ``outcome.x`` is set and Z if
+  ``outcome.z`` is set, in that order. Each unset bit gives an identity gate
+  with its own noise. The corrected qubit stays in memory.
+* ``DistillToFlag(goal, second)`` applies CNOT from goal to second with the
+  node's gate noise. ``DistillStep`` also measures second and returns the bit.
+  Both qubits stay in memory.
+
+Exact protocols keep the flags in qubits. The simulator can combine flags
+from different nodes and use them as controls without sampling. Only the
+exact applications have access to these routines. The controlled corrections
+give the target the destination's X and Z gate noise, in that order.
+
+Steane encoding
+~~~~~~~~~~~~~~~
+
+The ``CodeType`` attribute of ``QuantumNode`` names the code to use. The node
+creates the code on its first ``Encode`` or ``Decode`` call. Changing
+``CodeType`` selects a new code for that node's next call. The default is
+``SteaneCode``. For example, given a data qubit at Bob and six other qubits
+prepared in the zero state at Bob::
+
+    Ptr<QuantumNode> bob = qphyent->GetQuantumNode("Bob");
+    bob->SetAttribute("CodeType", TypeIdValue(SteaneCode::GetTypeId()));
+    const std::vector<std::string> block{"data", "a1", "a2", "a3", "a4", "a5", "a6"};
+    bob->Encode(block);
+    bob->Decode(block);
+
+The seven names must be distinct. Wire 0 is the data qubit, which can be
+entangled with a remote qubit. Wires 1 through 6 are the ancillas in order.
+The caller supplies all seven and keeps them after both calls. Each H and
+CNOT has the usual noise of Bob's node. The same routines work in sampled
+and exact protocols. Decoding reverses the gates of the encoder. In the
+absence of noise it restores the data and returns the ancillas to zero.
+It does not measure a syndrome or correct errors.
+
 Quantum channels and devices
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -396,7 +456,7 @@ Attributes
 * ``TensorNetworkBackend``: ``Optimizer``. ``CuTensorNetBackend``:
   ``MaxDenseQubits``. ``StabilizerBackend``: ``MaxExactGenerators``.
 * ``QuantumChannel``: ``Delay``, ``ErrorModel``.
-* ``QuantumNode``: ``MemoryErrorModel``, ``GateErrorModel``, and ``Owner``,
+* ``QuantumNode``: ``MemoryErrorModel``, ``GateErrorModel``, ``CodeType`` and ``Owner``,
   which is set by the constructor and can only be read, as is ``Name`` of
   ``Qubit``.
 * ``TimeDephasingErrorModel``: ``CoherenceTime``. ``GateDephasingErrorModel``:
@@ -482,6 +542,14 @@ not taken from an earlier run.
    * - For qubits in the computational basis, a channel with
        ``BitFlipErrorModel`` is a binary symmetric channel
      - Quantum channel and quantum net device
+   * - A delivered Bell pair gives the Z and X bits in order. A bit flip
+       after H affects only the noisy rotation. Each identity adds its noise.
+     - Local Bell flags and identity correction noise
+   * - Encoding one half of a shared pair gives the Steane codewords.
+       Decoding restores the shared state and the ancillas up to the specified
+       channel, H and CNOT noise. Changing the code on one node leaves
+       the other node's code unchanged.
+     - Steane codewords and a remote Bell partner
    * - Teleportation is perfect without noise; the two exact variants give
        the state of the sampled protocol (``TeleportationAdaptedApplication``
        under channel noise, ``TeleportationChainAdaptedApplication`` under all

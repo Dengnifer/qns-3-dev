@@ -41,6 +41,7 @@
 #include "ns3/quantum-basis.h"
 #include "ns3/quantum-channel-helper.h"
 #include "ns3/quantum-channel.h"
+#include "ns3/quantum-error-correcting-code.h"
 #include "ns3/quantum-error-model.h"
 #include "ns3/quantum-memory.h"
 #include "ns3/quantum-net-device.h"
@@ -67,6 +68,7 @@
 #include "ns3/type-id.h"
 #include "ns3/uinteger.h"
 
+#include <bit>
 #include <cmath>
 #include <complex>
 #include <functional>
@@ -924,6 +926,324 @@ class QuantumOnlyNetworkTestCase : public TestCase
 
 /**
  * @ingroup quantum-tests
+ * Read a delivered Bell pair and use its two bits to correct a shared pair.
+ */
+class LocalRoutinesTestCase : public TestCase
+{
+  public:
+    LocalRoutinesTestCase()
+        : TestCase("Local Bell flags and identity correction noise")
+    {
+    }
+
+  private:
+    void DoRun() override
+    {
+        const double flip = 0.25;
+        QuantumTensorData phiMinus = QuantumState::BELL;
+        phiMinus.back() *= -1;
+        for (const auto rotation : {BellRotation::NODE_GATE_NOISE, BellRotation::NO_GATE_NOISE})
+        {
+            TestNetwork network(2, TestNetwork::Noise::NONE);
+            network.Link(0, 1);
+            Ptr<QuantumPhyEntity> phy = network.qphyent;
+            Ptr<QuantumNode> bob = phy->GetQuantumNode("Owner1");
+            Ptr<QuantumNetDevice> link = phy->GetQuantumNode("Owner0")->GetDeviceTo("Owner1");
+            bob->SetGateErrorModel(
+                QuantumGate::HADAMARD,
+                CreateObjectWithAttributes<BitFlipErrorModel>("ErrorRate", DoubleValue(1.0)));
+            bob->SetGateErrorModel(
+                QuantumGate::IDENTITY,
+                CreateObjectWithAttributes<BitFlipErrorModel>("ErrorRate", DoubleValue(flip)));
+
+            // Phi- has Z=1, X=0. A bit flip after the H toggles only Z.
+            const bool z = rotation == BellRotation::NO_GATE_NOISE;
+            phy->GenerateQubitsPure("Owner0", phiMinus, {"first", "second"});
+            phy->GenerateQubitsPure("Owner0",
+                                    z ? phiMinus : QuantumState::BELL,
+                                    {"peer", "target"});
+            for (const auto* qubit : {"first", "second", "target"})
+            {
+                link->SendQubit(qubit);
+            }
+            Simulator::Run();
+            std::vector<std::string> measured;
+            using MeasureSink =
+                Callback<void, const std::string&, const std::string&, unsigned, double>;
+            phy->TraceConnectWithoutContext(
+                "Measure",
+                MeasureSink(
+                    [&](const std::string& owner, const std::string& qubit, unsigned, double) {
+                        measured.push_back(owner + ":" + qubit);
+                    }));
+            const BellOutcome result = bob->BellMeasure("first", "second", rotation);
+            const std::vector<std::string> expectedOrder{"Owner1:first", "Owner1:second"};
+            NS_TEST_EXPECT_MSG_EQ((measured == expectedOrder), true, "Bob measures Z before X");
+            NS_TEST_EXPECT_MSG_EQ(result.z, z, "the first measurement selects Z");
+            NS_TEST_EXPECT_MSG_EQ(result.x, false, "the second measurement selects X");
+            NS_TEST_EXPECT_MSG_EQ(phy->IsOwner("Owner1", {"first", "second"}),
+                                  true,
+                                  "a Bell measurement leaves both qubits at the measuring node");
+
+            bob->PauliCorrect("target", result);
+            // One identity can flip once. With two identities, zero or two flips cancel.
+            const double expected = z ? 1 - flip : (1 - flip) * (1 - flip) + flip * flip;
+            NS_TEST_EXPECT_MSG_EQ_TOL(phy->CalculateFidelity({"peer", "target"}),
+                                      expected,
+                                      TOLERANCE,
+                                      "each identity applies Bob's gate noise");
+            Simulator::Destroy();
+        }
+    }
+};
+
+/**
+ * @ingroup quantum-tests
+ * A test code mapping |0> and |1> to all zeros and all ones on the block.
+ */
+class RepetitionCode : public QuantumErrorCorrectingCode
+{
+  public:
+    /**
+     * Get the type ID.
+     * @return The object TypeId.
+     */
+    static TypeId GetTypeId()
+    {
+        static TypeId tid = TypeId("ns3::tests::RepetitionCode")
+                                .SetParent<QuantumErrorCorrectingCode>()
+                                .SetGroupName("Quantum")
+                                .AddConstructor<RepetitionCode>()
+                                .HideFromDocumentation();
+        return tid;
+    }
+
+  private:
+    void Encode(const QuantumNode& node, const std::vector<std::string>& block) const override
+    {
+        for (std::size_t i = 1; i < block.size(); ++i)
+        {
+            node.GetQuantumPhyEntity()->ApplyGate(node.GetOwner(),
+                                                  QuantumGate::CNOT,
+                                                  {},
+                                                  {block[i], block.front()});
+        }
+    }
+
+    void Decode(const QuantumNode& node, const std::vector<std::string>& block) const override
+    {
+        // CNOTs from the same control to different targets commute and are self-inverse.
+        Encode(node, block);
+    }
+};
+
+/**
+ * @ingroup quantum-tests
+ * Encode and decode Bob's half of a Bell pair shared across a quantum channel.
+ */
+class SteaneCodeTestCase : public TestCase
+{
+  public:
+    SteaneCodeTestCase()
+        : TestCase("Steane codewords and a remote Bell partner")
+    {
+    }
+
+  private:
+    /**
+     * Compute the overlap with (|0_L,0> + |1_L,1>) / sqrt(2) from codewords.
+     * @param rho Density matrix on the seven wires followed by the remote qubit.
+     * @return Fidelity with the encoded Bell state.
+     */
+    static double EncodedBellFidelity(const QuantumTensorData& rho)
+    {
+        // Hamming parity-check columns are the binary numbers 1 through 7.
+        // Their row span is the simplex code for |0_L>. Complement it for |1_L>.
+        std::vector<unsigned> support;
+        for (unsigned row = 0; row < 8; ++row)
+        {
+            unsigned word = 0;
+            for (unsigned column = 1; column <= 7; ++column)
+            {
+                word |= (std::popcount(row & column) % 2) << (column - 1);
+            }
+            support.push_back(word);
+            support.push_back((word ^ 0x7f) | 0x80);
+        }
+        double overlap = 0;
+        for (auto i : support)
+        {
+            for (auto j : support)
+            {
+                overlap += rho[i * 256 + j].real();
+            }
+        }
+        return overlap / support.size();
+    }
+
+    /**
+     * Switch Bob's code after a Steane round trip and check Alice's first use.
+     * @param phy The network sharing the restored Bell pair.
+     * @param block Bob's data and six zero ancillas.
+     */
+    void CheckSelection(Ptr<QuantumPhyEntity> phy, const std::vector<std::string>& block)
+    {
+        Ptr<QuantumNode> bob = phy->GetQuantumNode("Owner1");
+        bob->SetAttribute("CodeType", TypeIdValue(RepetitionCode::GetTypeId()));
+        bob->Encode(block);
+        auto joint = block;
+        joint.emplace_back("peer");
+        // Repeating one half of a Bell pair gives an eight-qubit GHZ state.
+        QuantumTensorData ghz(256);
+        ghz.front() = ghz.back() = std::sqrt(0.5);
+        NS_TEST_EXPECT_MSG_EQ_TOL(
+            Distance(phy->PeekDensityMatrix(QuantumPhyEntity::SIMULATOR_OWNER, joint),
+                     DensityMatrix(ghz)),
+            0,
+            TOLERANCE,
+            "Bob's next call uses the newly selected repetition code");
+        bob->Decode(block);
+
+        Ptr<QuantumNode> alice = phy->GetQuantumNode("Owner0");
+        const std::vector<std::string> other{"peer", "b1", "b2", "b3", "b4", "b5", "b6"};
+        for (std::size_t i = 1; i < other.size(); ++i)
+        {
+            phy->GenerateQubitsPure("Owner0", QuantumState::KET_0, {other[i]});
+        }
+        alice->Encode(other);
+        joint = other;
+        joint.emplace_back("data");
+        NS_TEST_EXPECT_MSG_EQ_TOL(
+            EncodedBellFidelity(phy->PeekDensityMatrix(QuantumPhyEntity::SIMULATOR_OWNER, joint)),
+            1,
+            TOLERANCE,
+            "Alice still encodes the other half with Steane");
+        alice->Decode(other);
+    }
+
+    /**
+     * Count the independent CNOT bit flips that can reach the decoded data.
+     * @param block Bob's data and six ancilla names.
+     * @param noisyEncoder Give noise to the encoder if true, otherwise to the decoder.
+     */
+    void CheckCnotNoise(const std::vector<std::string>& block, bool noisyEncoder)
+    {
+        TestNetwork network(2, TestNetwork::Noise::NONE, STABILIZER);
+        network.Link(0, 1);
+        auto service = network.nodes.Get(0)->GetObject<DistributeEprProtocol>();
+        service->DistributeEpr("Owner1", {"peer", "data"});
+        Simulator::Run();
+        Ptr<QuantumPhyEntity> phy = network.qphyent;
+        Ptr<QuantumNode> bob = phy->GetQuantumNode("Owner1");
+        for (std::size_t i = 1; i < block.size(); ++i)
+        {
+            phy->GenerateQubitsPure("Owner1", QuantumState::KET_0, {block[i]});
+        }
+        const double flip = 0.1;
+        auto noise = CreateObjectWithAttributes<BitFlipErrorModel>("ErrorRate", DoubleValue(flip));
+        bob->SetGateErrorModel(QuantumGate::CNOT, noisyEncoder ? noise : nullptr);
+        bob->Encode(block);
+        bob->SetGateErrorModel(QuantumGate::CNOT, noisyEncoder ? nullptr : noise);
+        bob->Decode(block);
+
+        // Four CNOTs touch data directly. Wires 1 and 2 each control data
+        // first in Encode and last in Decode. All three flips on each control
+        // during Encode reach data in Decode, but only the first two in Decode
+        // precede the CNOT to data. The Bell pair survives an even number of flips.
+        const unsigned count = 4 + 2 * (noisyEncoder ? 3 : 2);
+        NS_TEST_EXPECT_MSG_EQ_TOL(phy->CalculateFidelity({"peer", "data"}),
+                                  (1 + std::pow(1 - 2 * flip, count)) / 2,
+                                  TOLERANCE,
+                                  "CNOT noise on the " << (noisyEncoder ? "encoder" : "decoder"));
+        Simulator::Destroy();
+    }
+
+    void DoRun() override
+    {
+        const std::vector<std::string> block{"data", "a1", "a2", "a3", "a4", "a5", "a6"};
+        const std::vector<std::string> ancillas(block.begin() + 1, block.end());
+        auto joint = block;
+        joint.emplace_back("peer");
+        for (const bool noisy : {false, true})
+        {
+            TestNetwork network(2, TestNetwork::Noise::NONE, STABILIZER);
+            const double flip = noisy ? 0.2 : 0.0;
+            network.Link(0, 1)->SetErrorModel(
+                CreateObjectWithAttributes<BitFlipErrorModel>("ErrorRate", DoubleValue(flip)));
+            Ptr<QuantumPhyEntity> phy = network.qphyent;
+            Ptr<QuantumNode> bob = phy->GetQuantumNode("Owner1");
+            if (noisy)
+            {
+                bob->SetGateErrorModel(
+                    QuantumGate::HADAMARD,
+                    CreateObjectWithAttributes<GateDephasingErrorModel>("GateDuration",
+                                                                        TimeValue(Seconds(1)),
+                                                                        "CoherenceTime",
+                                                                        TimeValue(Seconds(1))));
+            }
+
+            // A phase error on any one of the three superpositions puts the
+            // encoded block in an orthogonal state and decodes to a nonzero ancilla.
+            const double noPhase = noisy ? (1 + std::exp(-1.0)) / 2 : 1;
+            const double decodeFlip = noisy ? 0.1 : 0;
+            Ptr<WaitingApplication> receiver = CreateObject<WaitingApplication>();
+            network.nodes.Get(1)->AddApplication(receiver);
+            receiver->Wait("Owner1", {"data"}, [&]() {
+                for (const auto& ancilla : ancillas)
+                {
+                    phy->GenerateQubitsPure("Owner1", QuantumState::KET_0, {ancilla});
+                }
+                bob->Encode(block);
+                NS_TEST_EXPECT_MSG_EQ_TOL(
+                    EncodedBellFidelity(
+                        phy->PeekDensityMatrix(QuantumPhyEntity::SIMULATOR_OWNER, joint)),
+                    (1 - flip) * std::pow(noPhase, 3),
+                    TOLERANCE,
+                    "the seven physical wires and the remote partner occupy the Steane codewords");
+                // A bit flip after a decoding H cancels an earlier phase flip.
+                bob->SetGateErrorModel(
+                    QuantumGate::HADAMARD,
+                    CreateObjectWithAttributes<BitFlipErrorModel>("ErrorRate",
+                                                                  DoubleValue(decodeFlip)));
+                bob->Decode(block);
+            });
+            if (!noisy)
+            {
+                // A Finished sink is simulation code and may use either node.
+                using FinishedSink = Callback<void, Ptr<const QuantumApplication>>;
+                receiver->TraceConnectWithoutContext(
+                    "Finished",
+                    FinishedSink(
+                        [&](Ptr<const QuantumApplication>) { CheckSelection(phy, block); }));
+            }
+            auto service = network.nodes.Get(0)->GetObject<DistributeEprProtocol>();
+            Simulator::ScheduleNow(&DistributeEprProtocol::DistributeEpr,
+                                   service,
+                                   "Owner1",
+                                   std::pair<std::string, std::string>{"peer", "data"});
+            Simulator::Run();
+            NS_TEST_EXPECT_MSG_EQ(receiver->IsFinished(),
+                                  true,
+                                  "the block was decoded after arrival");
+            NS_TEST_EXPECT_MSG_EQ(phy->IsOwner("Owner1", block), true, "Bob keeps all seven wires");
+            NS_TEST_EXPECT_MSG_EQ_TOL(phy->CalculateFidelity({"peer", "data"}),
+                                      1 - flip,
+                                      TOLERANCE,
+                                      "decoding returns the delivered Bell entanglement");
+            const double zero = noPhase * (1 - decodeFlip) + (1 - noPhase) * decodeFlip;
+            NS_TEST_EXPECT_MSG_EQ_TOL(phy->PeekDensityMatrix("Owner1", ancillas)[0].real(),
+                                      std::pow(zero, 3),
+                                      TOLERANCE,
+                                      "probability that all six ancillas decode to zero");
+            Simulator::Destroy();
+        }
+        CheckCnotNoise(block, true);
+        CheckCnotNoise(block, false);
+    }
+};
+
+/**
+ * @ingroup quantum-tests
  * Test teleportation: the sampled protocol, and the two exact variants
  * against it.
  */
@@ -954,12 +1274,14 @@ class TeleportationTestCase : public TestCase
      * @param noise The noise of the network.
      * @param backend TypeId name of the backend.
      * @param state The state to teleport.
+     * @param flipHadamard Whether Alice's H gate always leaves a bit flip.
      * @return The density matrix of the teleported qubit.
      */
     static QuantumTensorData Teleport(Variant variant,
                                       TestNetwork::Noise noise,
                                       const std::string& backend = TENSOR_NETWORK,
-                                      const QuantumTensorData& state = TEST_STATE)
+                                      const QuantumTensorData& state = TEST_STATE,
+                                      bool flipHadamard = false)
     {
         TestNetwork network(2, noise, backend);
         Ptr<QuantumPhyEntity> qphyent = network.qphyent;
@@ -967,6 +1289,12 @@ class TeleportationTestCase : public TestCase
         const std::string alice = network.owners[0];
         const std::string bob = network.owners[1];
         Ptr<Qubit> input = CreateObject<Qubit>(state, "A0");
+        if (flipHadamard)
+        {
+            qphyent->GetQuantumNode(alice)->SetGateErrorModel(
+                QuantumGate::HADAMARD,
+                CreateObjectWithAttributes<BitFlipErrorModel>("ErrorRate", DoubleValue(1.0)));
+        }
         const PairValue<StringValue, StringValue> aliceQubits({"A0", "A1"});
 
         switch (variant)
@@ -1186,6 +1514,9 @@ class TeleportationTestCase : public TestCase
         NS_TEST_EXPECT_MSG_EQ(firstSource->IsFinished(),
                               true,
                               "the sending side of a hop finishes when it has sent its outcomes");
+        NS_TEST_EXPECT_MSG_EQ(qphyent->IsOwner("Owner0", {"Q0", "A0"}),
+                              true,
+                              "a teleportation sender keeps both measured qubits");
         NS_TEST_EXPECT_MSG_LT(
             Distance(qphyent->PeekDensityMatrix(QuantumPhyEntity::SIMULATOR_OWNER, {"Q3"}),
                      DensityMatrix(TEST_STATE)),
@@ -1244,6 +1575,9 @@ class TeleportationTestCase : public TestCase
                               "an application holds a qubit that was sent to it before it "
                               "knows the name of the qubit");
         NS_TEST_EXPECT_MSG_EQ(nFinished, 1, "the last node of the exact chain finishes");
+        NS_TEST_EXPECT_MSG_EQ(qphyent->GetBackend()->GetNQubits(),
+                              1,
+                              "only the teleported qubit remains after consuming the flags");
         NS_TEST_EXPECT_MSG_EQ(firstNode->IsFinished(),
                               true,
                               "a node of the exact chain finishes when it has sent its message");
@@ -1531,11 +1865,18 @@ class TeleportationTestCase : public TestCase
         NS_TEST_EXPECT_MSG_EQ(nFinished, 0, "and its protocol does not finish");
 
         const QuantumTensorData ideal = DensityMatrix(TEST_STATE);
+        const QuantumTensorData phaseFlipped = DensityMatrix({TEST_STATE[0], -TEST_STATE[1]});
         for (auto variant : {Variant::SAMPLED, Variant::ADAPT, Variant::ADAPT_CHAIN})
         {
             NS_TEST_EXPECT_MSG_LT(Distance(Teleport(variant, TestNetwork::Noise::NONE), ideal),
                                   TOLERANCE,
                                   "without noise, teleportation is perfect");
+            NS_TEST_EXPECT_MSG_LT(
+                Distance(
+                    Teleport(variant, TestNetwork::Noise::NONE, TENSOR_NETWORK, TEST_STATE, true),
+                    phaseFlipped),
+                TOLERANCE,
+                "a flip after Alice's H gives a Z error at Bob");
         }
 
         // All noise is Pauli noise, so the sampled protocol ends in the same
@@ -1669,6 +2010,12 @@ class EntanglementSwappingTestCase : public TestCase
             TestNetwork network(N_NODES, TestNetwork::Noise::CHANNEL_ONLY, m_backend);
             Ptr<QuantumPhyEntity> qphyent = network.qphyent;
             Ptr<QuantumNode> lastNode = qphyent->GetQuantumNode(network.owners.back());
+            // A bit flip after H would toggle the first repeater's Z result.
+            // The sampled swapping rotation omits that gate noise.
+            qphyent->GetQuantumNode(network.owners[1])
+                ->SetGateErrorModel(
+                    QuantumGate::HADAMARD,
+                    CreateObjectWithAttributes<BitFlipErrorModel>("ErrorRate", DoubleValue(1.0)));
             // The qubit of the last node is sent to the application there,
             // which corrects it at the end.
             DistributePairs(network,
@@ -1915,6 +2262,12 @@ class DistillationTestCase : public TestCase
                 aliceWon = alice->IsSuccessful();
                 bobWon = bob->IsSuccessful();
             }
+            NS_TEST_EXPECT_MSG_EQ(qphyent->IsOwner("Owner0", {"A1"}),
+                                  true,
+                                  "Alice keeps her measured qubit");
+            NS_TEST_EXPECT_MSG_EQ(qphyent->IsOwner("Owner1", {"B1"}),
+                                  true,
+                                  "Bob keeps his measured qubit");
             NS_TEST_EXPECT_MSG_EQ(aliceDone, true, "both ends finish the round, run " << run);
             NS_TEST_EXPECT_MSG_EQ(aliceWon, bobWon, "Alice and Bob agree, run " << run);
             if (aliceWon)
@@ -2024,6 +2377,9 @@ class DistillationTestCase : public TestCase
             NS_TEST_EXPECT_MSG_EQ(bob->IsFinished(),
                                   true,
                                   "Bob's side of the exact protocol finishes with the last round");
+            NS_TEST_EXPECT_MSG_EQ(qphyent->GetBackend()->GetNQubits(),
+                                  3,
+                                  "only the distilled pair and the success flag remain");
             NS_TEST_EXPECT_MSG_EQ(qphyent->IsFree({"B0"}, nullptr),
                                   true,
                                   "and frees his qubit of the distilled pair");
@@ -3188,6 +3544,8 @@ class QuantumTestSuite : public TestSuite
         AddTestCase(new QuantumNoiseTestCase, TestCase::Duration::QUICK);
         AddTestCase(new QuantumOnlyNetworkTestCase, TestCase::Duration::QUICK);
         AddTestCase(new QuantumChannelTestCase, TestCase::Duration::QUICK);
+        AddTestCase(new LocalRoutinesTestCase, TestCase::Duration::QUICK);
+        AddTestCase(new SteaneCodeTestCase, TestCase::Duration::QUICK);
         AddTestCase(new TeleportationTestCase, TestCase::Duration::QUICK);
         AddTestCase(new EntanglementSwappingTestCase(TENSOR_NETWORK), TestCase::Duration::QUICK);
         AddTestCase(new EntanglementSwappingTestCase(STABILIZER), TestCase::Duration::QUICK);

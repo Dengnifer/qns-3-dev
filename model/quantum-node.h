@@ -14,15 +14,31 @@
 
 #include <map>
 #include <string>
+#include <vector>
 
 namespace ns3
 {
 
 class Node;
+class QuantumErrorCorrectingCode;
 class QuantumErrorModel;
 class QuantumMemory;
 class QuantumNetDevice;
 class QuantumPhyEntity;
+
+/// Gate noise used for the two gates of a local Bell rotation.
+enum class BellRotation
+{
+    NODE_GATE_NOISE, //!< Apply the node's noise for each gate
+    NO_GATE_NOISE    //!< Omit gate noise during the rotation
+};
+
+/// The two classical bits of a Bell measurement, in message order.
+struct BellOutcome
+{
+    bool z{false}; //!< Outcome on the first qubit, selecting the Z correction
+    bool x{false}; //!< Outcome on the second qubit, selecting the X correction
+};
 
 /**
  * @ingroup quantum
@@ -134,6 +150,70 @@ class QuantumNode : public Object
     bool HasQubit(const std::string& qubit) const;
 
     /**
+     * Rotate two local qubits from the Bell basis to coherent Z and X flags.
+     * Apply CNOT from first to second, then H on first. Both stay in memory.
+     * @param first The Z flag.
+     * @param second The X flag.
+     * @param rotation Gate noise for the rotation. Memory noise always applies.
+     */
+    void BellRotate(const std::string& first,
+                    const std::string& second,
+                    BellRotation rotation = BellRotation::NODE_GATE_NOISE);
+
+    /**
+     * Read the two local Bell flags, leaving both measured qubits in memory.
+     * BellRotate() applies CNOT from first to second and H on first, then the
+     * node measures first for Z and second for X.
+     * @param first The first qubit.
+     * @param second The second qubit.
+     * @param rotation Gate noise for the rotation. Memory noise always applies.
+     * @return The Z and X outcomes.
+     */
+    BellOutcome BellMeasure(const std::string& first,
+                            const std::string& second,
+                            BellRotation rotation = BellRotation::NODE_GATE_NOISE);
+
+    /**
+     * Correct a local qubit according to a Bell measurement.
+     * Apply X or I, then Z or I, each with its own gate noise. Keep the target.
+     * @param target Qubit to correct.
+     * @param outcome The two bits selecting the corrections.
+     */
+    void PauliCorrect(const std::string& target, BellOutcome outcome);
+
+    /**
+     * Record this node's distillation parity coherently in the second qubit.
+     * Apply CNOT from goal to second with node gate noise. Keep both qubits.
+     * @param goal Qubit of the pair to keep.
+     * @param second Qubit that becomes the flag.
+     */
+    void DistillToFlag(const std::string& goal, const std::string& second);
+
+    /**
+     * Read this node's parity for a sampled distillation round.
+     * Apply CNOT from goal to second with node gate noise, then measure second.
+     * Both qubits stay in memory.
+     * @param goal Qubit of the pair to keep.
+     * @param second Qubit to measure.
+     * @return The measured parity.
+     */
+    bool DistillStep(const std::string& goal, const std::string& second);
+
+    /**
+     * Encode a local data qubit with the code selected by CodeType.
+     * All qubits stay on this node. See SteaneCode for the gates and their noise.
+     * @param block Data first, then its zero ancillas in the order of the code.
+     */
+    void Encode(const std::vector<std::string>& block);
+
+    /**
+     * Apply the inverse encoder to a local block, keeping all its qubits.
+     * See SteaneCode for the reverse gate order and noise. No errors are corrected.
+     * @param block The same ordered wires passed to Encode().
+     */
+    void Decode(const std::vector<std::string>& block);
+
+    /**
      * Get the memory noise of the node.
      *
      * @return The error model of the qubits in the memory of this node, or
@@ -197,6 +277,15 @@ class QuantumNode : public Object
      *         the first global IPv6 address, else an invalid address.
      */
     Address FindAddress() const;
+
+    /**
+     * Get the selected code, creating it on its first use.
+     * @return The implementation of CodeType for this node.
+     */
+    Ptr<QuantumErrorCorrectingCode> GetCode();
+
+    TypeId m_codeType;                      ///< Configured code for Encode() and Decode()
+    Ptr<QuantumErrorCorrectingCode> m_code; ///< Most recently used code
 
     /// First UDP port handed out by GetServicePort(), the start of the dynamic range.
     static constexpr uint16_t FIRST_PORT{49152};

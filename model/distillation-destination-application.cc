@@ -6,7 +6,7 @@
 
 #include "distillation-destination-application.h"
 
-#include "quantum-phy-entity.h"
+#include "quantum-node.h"
 
 #include "ns3/abort.h"
 #include "ns3/log.h"
@@ -64,10 +64,7 @@ void
 DistillationDestinationApplication::MeasureAndReply(bool outcomeAlice, const Address& from)
 {
     NS_LOG_FUNCTION(this << outcomeAlice << from);
-    Ptr<QuantumPhyEntity> qphyent = GetQuantumPhyEntity();
-    const std::string owner = GetOwner();
-    qphyent->ApplyGate(owner, QuantumGate::CNOT, {}, {m_qubits.second, m_qubits.first});
-    const bool outcomeBob = qphyent->Measure(owner, m_qubits.second).outcome == 1;
+    const bool outcomeBob = GetQuantumNode()->DistillStep(m_qubits.first, m_qubits.second);
 
     m_win = outcomeAlice == outcomeBob;
     SendMessageTo(QuantumProtocolHeader({m_win}), from);

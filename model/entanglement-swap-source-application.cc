@@ -6,6 +6,7 @@
 
 #include "entanglement-swap-source-application.h"
 
+#include "quantum-node.h"
 #include "quantum-phy-entity.h"
 
 #include "ns3/log.h"
@@ -55,23 +56,10 @@ void
 EntanglementSwapSourceApplication::MeasureAndSend()
 {
     NS_LOG_FUNCTION(this);
-    Ptr<QuantumPhyEntity> qphyent = GetQuantumPhyEntity();
-    const std::string owner = GetOwner();
-
-    // The rotation into the Bell basis is modeled as noiseless.
-    qphyent->ApplyGate(QuantumPhyEntity::SIMULATOR_OWNER,
-                       QuantumGate::CNOT,
-                       {},
-                       {m_qubits.second, m_qubits.first});
-    qphyent->ApplyGate(QuantumPhyEntity::SIMULATOR_OWNER,
-                       QuantumGate::HADAMARD,
-                       {},
-                       {m_qubits.first});
-    const unsigned zFlag = qphyent->Measure(owner, m_qubits.first).outcome;
-    const unsigned xFlag = qphyent->Measure(owner, m_qubits.second).outcome;
-    qphyent->PartialTrace({m_qubits.first, m_qubits.second});
-
-    SendMessage(QuantumProtocolHeader({zFlag == 1, xFlag == 1}));
+    const BellOutcome outcome =
+        GetQuantumNode()->BellMeasure(m_qubits.first, m_qubits.second, BellRotation::NO_GATE_NOISE);
+    GetQuantumPhyEntity()->PartialTrace({m_qubits.first, m_qubits.second});
+    SendMessage(QuantumProtocolHeader({outcome.z, outcome.x}));
     // The part of this repeater is over.
     NotifyFinished();
 }

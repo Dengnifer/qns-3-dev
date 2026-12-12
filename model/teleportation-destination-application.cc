@@ -6,7 +6,7 @@
 
 #include "teleportation-destination-application.h"
 
-#include "quantum-phy-entity.h"
+#include "quantum-node.h"
 
 #include "ns3/abort.h"
 #include "ns3/log.h"
@@ -57,11 +57,7 @@ void
 TeleportationDestinationApplication::Correct(bool zFlag, bool xFlag)
 {
     NS_LOG_FUNCTION(this << zFlag << xFlag);
-    // The identity is applied as a gate so that both branches suffer gate noise.
-    Ptr<QuantumPhyEntity> qphyent = GetQuantumPhyEntity();
-    const std::string owner = GetOwner();
-    qphyent->ApplyGate(owner, xFlag ? QuantumGate::PAULI_X : QuantumGate::IDENTITY, {}, {m_qubit});
-    qphyent->ApplyGate(owner, zFlag ? QuantumGate::PAULI_Z : QuantumGate::IDENTITY, {}, {m_qubit});
+    GetQuantumNode()->PauliCorrect(m_qubit, {zFlag, xFlag});
     NotifyFinished();
 }
 

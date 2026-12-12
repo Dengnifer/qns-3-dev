@@ -3,6 +3,43 @@
 This file lists the changes that users of the quantum module need to know
 about, most recent first.
 
+## Local routines and Steane encoding
+
+Protocol applications can now use `GetQuantumNode()` to run a local routine.
+For example, the sender of a teleportation used to write:
+
+```cpp
+qphyent->ApplyGate(owner, QuantumGate::CNOT, {}, {second, first});
+qphyent->ApplyGate(owner, QuantumGate::HADAMARD, {}, {first});
+const unsigned zFlag = qphyent->Measure(owner, first).outcome;
+const unsigned xFlag = qphyent->Measure(owner, second).outcome;
+SendMessage(QuantumProtocolHeader({zFlag == 1, xFlag == 1}));
+```
+
+The same step now reads:
+
+```cpp
+const BellOutcome outcome = GetQuantumNode()->BellMeasure(first, second);
+SendMessage(QuantumProtocolHeader({outcome.z, outcome.x}));
+```
+
+- Swapping uses `BellRotation::NO_GATE_NOISE` for the rotation only, then
+  discards both qubits. Teleportation uses the node's gate noise and keeps both.
+- `PauliCorrect(target, outcome)` replaces the X or identity and Z or identity
+  gates. `DistillStep(goal, second)` replaces the CNOT and measurement.
+  `BellRotate` and `DistillToFlag` leave the results in qubits for exact protocols.
+- Use the `QuantumNode` installed on the node. A simulation can get it with
+  `node->GetObject<QuantumNode>()`. An application can run local routines only
+  on its own node, even when another network has a node with the same name.
+- `QuantumPhyEntity` still provides the low-level calls. The reserved owner
+  name `Simulator` is now refused even when constructing a `QuantumNode` directly.
+- `QuantumNode::Encode(block)` and `Decode(block)` are new. The `CodeType`
+  attribute selects a `QuantumErrorCorrectingCode`, by default `SteaneCode`.
+  Changing it takes effect on that node's next call.
+  Supply the data qubit and six zero ancillas in wire order. Decoding applies
+  the inverse encoder without error recovery. Existing protocols use neither
+  routine.
+
 ## qns-3-dev: port to ns-3.49 and cleanup
 
 The module now builds against ns-3.49 (C++23) and follows the ns-3 coding

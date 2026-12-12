@@ -6,6 +6,7 @@
 
 #include "teleportation-source-application.h"
 
+#include "quantum-node.h"
 #include "quantum-phy-entity.h"
 #include "qubit.h"
 
@@ -103,14 +104,8 @@ void
 TeleportationSourceApplication::MeasureAndSend()
 {
     NS_LOG_FUNCTION(this);
-    Ptr<QuantumPhyEntity> qphyent = GetQuantumPhyEntity();
-    const std::string owner = GetOwner();
-    // Bell measurement of Alice's two qubits.
-    qphyent->ApplyGate(owner, QuantumGate::CNOT, {}, {m_qubits.second, m_qubits.first});
-    qphyent->ApplyGate(owner, QuantumGate::HADAMARD, {}, {m_qubits.first});
-    const unsigned zFlag = qphyent->Measure(owner, m_qubits.first).outcome;
-    const unsigned xFlag = qphyent->Measure(owner, m_qubits.second).outcome;
-    SendMessage(QuantumProtocolHeader({zFlag == 1, xFlag == 1}));
+    const BellOutcome outcome = GetQuantumNode()->BellMeasure(m_qubits.first, m_qubits.second);
+    SendMessage(QuantumProtocolHeader({outcome.z, outcome.x}));
     // Alice's part is over.
     NotifyFinished();
 }

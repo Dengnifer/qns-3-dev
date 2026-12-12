@@ -6,6 +6,8 @@
 
 #include "teleportation-chain-adapted-application.h"
 
+#include "quantum-exact-routines.h"
+#include "quantum-node.h"
 #include "quantum-phy-entity.h"
 #include "qubit.h"
 
@@ -102,26 +104,10 @@ void
 TeleportationChainAdaptedApplication::RotateAndSend()
 {
     NS_LOG_FUNCTION(this);
-    Ptr<QuantumPhyEntity> qphyent = GetQuantumPhyEntity();
-    const std::string owner = GetOwner();
-    const std::string simulator = QuantumPhyEntity::SIMULATOR_OWNER;
-
-    // Rotate the two local qubits into the Bell basis; they become the flags
-    // that select the X and Z corrections.
-    qphyent->ApplyGate(owner, QuantumGate::CNOT, {}, {m_qubits.second, m_qubits.first});
-    qphyent->ApplyGate(owner, QuantumGate::HADAMARD, {}, {m_qubits.first});
-
+    GetQuantumNode()->BellRotate(m_qubits.first, m_qubits.second);
     if (!m_input)
     {
-        // Fold the flags of the previous node into the local flags. This stands
-        // in for forwarding classical outcomes, hence the noiseless owner.
-        qphyent->ApplyGate(simulator,
-                           QuantumGate::CNOT,
-                           {},
-                           {m_qubits.second, m_qubitsPred.second});
-        qphyent->PartialTrace({m_qubitsPred.second});
-        qphyent->ApplyGate(simulator, QuantumGate::CNOT, {}, {m_qubits.first, m_qubitsPred.first});
-        qphyent->PartialTrace({m_qubitsPred.first});
+        QuantumExactRoutines::FoldBellFlags(GetQuantumPhyEntity(), m_qubitsPred, m_qubits);
     }
 
     // Tell the next node the names of the qubits involved in this hop.
@@ -159,21 +145,7 @@ TeleportationChainAdaptedApplication::Proceed()
 
     // The last node applies the corrections, controlled by the flags.
     Ptr<QuantumPhyEntity> qphyent = GetQuantumPhyEntity();
-    const std::string owner = GetOwner();
-    qphyent->ApplyControlledOperation(owner,
-                                      QuantumGate::PAULI_X,
-                                      QuantumGate::CNOT,
-                                      {},
-                                      {m_qubitsPred.second},
-                                      {m_qubits.first});
-    qphyent->PartialTrace({m_qubitsPred.second});
-    qphyent->ApplyControlledOperation(owner,
-                                      QuantumGate::PAULI_Z,
-                                      QuantumGate::CZ,
-                                      {},
-                                      {m_qubitsPred.first},
-                                      {m_qubits.first});
-    qphyent->PartialTrace({m_qubitsPred.first});
+    QuantumExactRoutines::PauliCorrect(GetQuantumNode(), m_qubitsPred, m_qubits.first);
     // Simplify the state so that reading the result is cheap.
     qphyent->Compact();
     NotifyFinished();

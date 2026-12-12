@@ -7,6 +7,8 @@
 #include "teleportation-adapted-application.h"
 
 #include "distribute-epr-protocol.h"
+#include "quantum-exact-routines.h"
+#include "quantum-node.h"
 #include "quantum-phy-entity.h"
 #include "qubit.h"
 
@@ -110,12 +112,7 @@ void
 TeleportationAdaptedApplication::Rotate()
 {
     NS_LOG_FUNCTION(this);
-    Ptr<QuantumPhyEntity> qphyent = GetQuantumPhyEntity();
-    const std::string srcOwner = GetOwner();
-    // Rotate Alice's two qubits into the Bell basis. They are not measured:
-    // they become the flags that select Bob's corrections.
-    qphyent->ApplyGate(srcOwner, QuantumGate::CNOT, {}, {m_qubits.second, m_qubits.first});
-    qphyent->ApplyGate(srcOwner, QuantumGate::HADAMARD, {}, {m_qubits.first});
+    GetQuantumNode()->BellRotate(m_qubits.first, m_qubits.second);
     // The corrections need Bob's half of the pair, which may still be on its way.
     ScheduleWhenOwned(GetPeerOwner(), {m_qubit}, &TeleportationAdaptedApplication::Correct, this);
 }
@@ -127,21 +124,7 @@ TeleportationAdaptedApplication::Correct()
     Ptr<QuantumPhyEntity> qphyent = GetQuantumPhyEntity();
     const std::string dstOwner = GetPeerOwner();
 
-    // Bob's corrections, controlled by Alice's qubits instead of her outcomes.
-    qphyent->ApplyControlledOperation(dstOwner,
-                                      QuantumGate::PAULI_X,
-                                      QuantumGate::CNOT,
-                                      {},
-                                      {m_qubits.second},
-                                      {m_qubit});
-    qphyent->PartialTrace({m_qubits.second});
-    qphyent->ApplyControlledOperation(dstOwner,
-                                      QuantumGate::PAULI_Z,
-                                      QuantumGate::CZ,
-                                      {},
-                                      {m_qubits.first},
-                                      {m_qubit});
-    qphyent->PartialTrace({m_qubits.first});
+    QuantumExactRoutines::PauliCorrect(qphyent->GetQuantumNode(dstOwner), m_qubits, m_qubit);
 
     if (m_lastOwner == dstOwner)
     {

@@ -142,7 +142,9 @@ build_lib(
                model/quantum-backend.cc
                model/quantum-basis.cc
                model/quantum-channel.cc
+               model/quantum-error-correcting-code.cc
                model/quantum-error-model.cc
+               model/quantum-exact-routines.cc
                model/quantum-memory.cc
                model/quantum-net-device.cc
                model/quantum-node.cc
@@ -151,6 +153,7 @@ build_lib(
                model/quantum-protocol-header.cc
                model/qubit.cc
                model/stabilizer-backend.cc
+               model/steane-code.cc
                model/teleportation-adapted-application.cc
                model/teleportation-chain-adapted-application.cc
                model/teleportation-destination-application.cc
@@ -183,6 +186,7 @@ build_lib(
                model/quantum-backend.h
                model/quantum-basis.h
                model/quantum-channel.h
+               model/quantum-error-correcting-code.h
                model/quantum-error-model.h
                model/quantum-memory.h
                model/quantum-net-device.h
@@ -192,6 +196,7 @@ build_lib(
                model/quantum-protocol-header.h
                model/qubit.h
                model/stabilizer-backend.h
+               model/steane-code.h
                model/teleportation-adapted-application.h
                model/teleportation-chain-adapted-application.h
                model/teleportation-destination-application.h

@@ -14,6 +14,7 @@
 #include "tensor-network-backend.h"
 
 #include "ns3/abort.h"
+#include "ns3/application.h"
 #include "ns3/assert.h"
 #include "ns3/double.h"
 #include "ns3/log.h"
@@ -150,7 +151,6 @@ QuantumPhyEntity::AddNode(Ptr<Node> node, const std::string& owner)
 {
     NS_LOG_FUNCTION(this << node << owner);
     NS_ABORT_MSG_IF(owner.empty(), "A quantum node needs an owner name");
-    NS_ABORT_MSG_IF(owner == SIMULATOR_OWNER, "The owner name " << owner << " is reserved");
     NS_ABORT_MSG_IF(m_nodes.count(owner), "The owner name " << owner << " is already in use");
     NS_ABORT_MSG_IF(node->GetObject<QuantumNode>(), "The node is already a quantum node");
 
@@ -167,6 +167,19 @@ QuantumPhyEntity::GetQuantumNode(const std::string& owner) const
     auto it = m_nodes.find(owner);
     NS_ABORT_MSG_IF(it == m_nodes.end(), "No quantum node is owned by " << owner);
     return it->second;
+}
+
+void
+QuantumPhyEntity::RequireLocalNode(const QuantumNode* node) const
+{
+    const auto it = m_nodes.find(node->m_owner);
+    NS_ABORT_MSG_IF(it == m_nodes.end() || it->second != node,
+                    "Use the registered QuantumNode for "
+                        << node->m_owner << "; get it with node->GetObject<QuantumNode>()");
+    const auto* app = g_activeApplication;
+    NS_ABORT_MSG_IF(app && app->GetNode() != node->GetNode(),
+                    "An application on another node cannot run a local routine at "
+                        << node->m_owner << "; use the application's GetQuantumNode()");
 }
 
 std::vector<std::string>
@@ -278,6 +291,16 @@ QuantumPhyEntity::ApplyGate(const std::string& owner,
                             const QuantumTensorData& data,
                             const std::vector<std::string>& qubits)
 {
+    DoApplyGate(owner, gate, data, qubits, owner != SIMULATOR_OWNER);
+}
+
+void
+QuantumPhyEntity::DoApplyGate(const std::string& owner,
+                              const std::string& gate,
+                              const QuantumTensorData& data,
+                              const std::vector<std::string>& qubits,
+                              bool gateNoise)
+{
     NS_LOG_FUNCTION(this << owner << gate << qubits.size());
     NS_ABORT_MSG_UNLESS(IsOwner(owner, qubits),
                         owner << " applies " << gate << " to a qubit it does not own");
@@ -287,7 +310,7 @@ QuantumPhyEntity::ApplyGate(const std::string& owner,
         ApplyMemoryNoise(qubit);
     }
     GetBackend()->ApplyGate(owner, gate, data, qubits);
-    if (owner != SIMULATOR_OWNER)
+    if (gateNoise)
     {
         ApplyGateNoise(owner, gate, qubits);
     }

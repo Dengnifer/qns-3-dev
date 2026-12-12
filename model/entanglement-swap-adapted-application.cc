@@ -6,6 +6,8 @@
 
 #include "entanglement-swap-adapted-application.h"
 
+#include "quantum-exact-routines.h"
+#include "quantum-node.h"
 #include "quantum-phy-entity.h"
 
 #include "ns3/abort.h"
@@ -93,33 +95,11 @@ EntanglementSwapAdaptedApplication::EntanglementSwapping()
         const std::string former = m_qubitsFormer[rank];
         const std::string latter = m_qubitsLatter[rank];
 
-        // Rotate the two qubits of the repeater into the Bell basis.
-        qphyent->ApplyGate(simulator, QuantumGate::CNOT, {}, {latter, former});
-        qphyent->ApplyGate(simulator, QuantumGate::HADAMARD, {}, {former});
-
-        // Fold its flags into the ancillas, then discard its qubits.
-        qphyent->ApplyGate(simulator, QuantumGate::CNOT, {}, {flagX, latter});
-        qphyent->PartialTrace({latter});
-        qphyent->ApplyGate(simulator, QuantumGate::CNOT, {}, {flagZ, former});
-        qphyent->PartialTrace({former});
+        QuantumExactRoutines::BellRotate(qphyent, former, latter);
+        QuantumExactRoutines::FoldBellFlags(qphyent, {former, latter}, {flagZ, flagX});
     }
 
-    // The corrections of the last node, controlled by the ancillas.
-    const std::string owner = GetOwner();
-    qphyent->ApplyControlledOperation(owner,
-                                      QuantumGate::PAULI_X,
-                                      QuantumGate::CNOT,
-                                      {},
-                                      {flagX},
-                                      {lastQubit});
-    qphyent->PartialTrace({flagX});
-    qphyent->ApplyControlledOperation(owner,
-                                      QuantumGate::PAULI_Z,
-                                      QuantumGate::CZ,
-                                      {},
-                                      {flagZ},
-                                      {lastQubit});
-    qphyent->PartialTrace({flagZ});
+    QuantumExactRoutines::PauliCorrect(GetQuantumNode(), {flagZ, flagX}, lastQubit);
 
     // Simplify the state so that reading the result is cheap.
     qphyent->Compact();

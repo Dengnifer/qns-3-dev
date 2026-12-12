@@ -28,8 +28,21 @@ class QuantumRefusalTestSuite : public TestSuite
     QuantumRefusalTestSuite()
         : TestSuite("quantum-refusal", Type::EXAMPLE)
     {
-        for (const std::string mistake :
-             {"discard", "send", "noise", "busy", "impatient", "absent", "twice", "nopeer"})
+        for (const std::string mistake : {"discard",
+                                          "send",
+                                          "noise",
+                                          "busy",
+                                          "impatient",
+                                          "absent",
+                                          "twice",
+                                          "nopeer",
+                                          "simulator-node",
+                                          "duplicate-node",
+                                          "foreign-actor",
+                                          "foreign-network",
+                                          "foreign-rotation",
+                                          "code-type",
+                                          "code-block"})
         {
             AddTestCase(new ExampleAsTestCase("quantum-refusal-" + mistake,
                                               "quantum-refusal-example",

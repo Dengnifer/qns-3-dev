@@ -6,6 +6,8 @@
 
 #include "distillation-nested-adapted-application.h"
 
+#include "quantum-exact-routines.h"
+#include "quantum-node.h"
 #include "quantum-phy-entity.h"
 
 #include "ns3/abort.h"
@@ -120,12 +122,7 @@ DistillationNestedAdaptedApplication::DistillateOnce(const std::vector<std::stri
     NS_LOG_FUNCTION(this << srcQubits.size());
     // Each half has been distilled into its first pair.
     const std::size_t half = srcQubits.size() / 2;
-    // Alice's gate of the round. She does not measure: her qubit of the pair
-    // that is given up keeps what would have been her outcome.
-    GetQuantumPhyEntity()->ApplyGate(GetOwner(),
-                                     QuantumGate::CNOT,
-                                     {},
-                                     {srcQubits[half], srcQubits[0]});
+    GetQuantumNode()->DistillToFlag(srcQubits[0], srcQubits[half]);
     // The round over all the pairs is the last one: Bob's protocol ends with it.
     const bool last = srcQubits.size() == m_srcQubits.size();
     SendMessage(
@@ -183,26 +180,11 @@ DistillationNestedAdaptedApplication::FinishRound()
     NS_LOG_FUNCTION(this);
     const Round round = m_rounds.front();
     m_rounds.pop_front();
-    Ptr<QuantumPhyEntity> qphyent = GetQuantumPhyEntity();
-    const std::string simulator = QuantumPhyEntity::SIMULATOR_OWNER;
-
-    // Bob's gate of the round.
-    qphyent->ApplyGate(GetOwner(), QuantumGate::CNOT, {}, {round.dstMeasured, round.dstGoal});
-    // Bob's qubit takes the parity of the two would-be outcomes, then its
-    // negation: 1 means that the round succeeds.
-    qphyent->ApplyGate(simulator, QuantumGate::CNOT, {}, {round.dstMeasured, round.srcMeasured});
-    qphyent->PartialTrace({round.srcMeasured});
-    qphyent->ApplyGate(simulator, QuantumGate::PAULI_X, {}, {round.dstMeasured});
-    // flag := flag AND success, computed into an ancilla and swapped back.
-    const std::string ancilla = qphyent->AllocAncillaQubit();
-    qphyent->GenerateQubitsPure(simulator, QuantumState::KET_0, {ancilla});
-    qphyent->ApplyGate(simulator,
-                       QuantumGate::TOFFOLI,
-                       {},
-                       {ancilla, round.dstMeasured, round.flag});
-    qphyent->PartialTrace({round.dstMeasured});
-    qphyent->ApplyGate(simulator, QuantumGate::SWAP, {}, {ancilla, round.flag});
-    qphyent->PartialTrace({ancilla});
+    GetQuantumNode()->DistillToFlag(round.dstGoal, round.dstMeasured);
+    QuantumExactRoutines::AccumulateSuccess(GetQuantumPhyEntity(),
+                                            round.srcMeasured,
+                                            round.dstMeasured,
+                                            round.flag);
 
     // Tell Alice that the round is done, as Bob's verdict does in the sampled protocol.
     SendMessageTo(QuantumProtocolHeader(), round.from);
